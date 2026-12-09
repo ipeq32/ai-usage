@@ -30,6 +30,8 @@ Flickable {
     readonly property string provider: providers.indexOf(settings.limits_provider) >= 0 ? settings.limits_provider : "all"
     readonly property string origin: origins.indexOf(settings.limits_origin) >= 0 ? settings.limits_origin : "all"
     readonly property bool filtered: provider !== "all" || origin !== "all"
+    // only the first check counts as loading: a refresh every minute must not hide the cards below
+    readonly property bool loading: !!(st.status && st.status.busy && !st.status.updated)
     readonly property var shown: accounts.filter(function (a) {
         return (provider === "all" || a.provider === provider) && (origin === "all" || a.origin === origin)
     })
@@ -172,7 +174,7 @@ Flickable {
             width: parent.width
             order: 2
             visible: view.accounts.length > 0 && !view.filtered && !!info.missing
-                     && view.settings.claude_hint !== false && !(st.status && st.status.busy)
+                     && view.settings.claude_hint !== false && !view.loading
             T { width: parent.width; text: I18n.t("limits.claudeMissing"); tone: "ink"; strong: true; wrapMode: Text.WordWrap; elide: Text.ElideNone }
             T { width: parent.width; visible: !claudeHint.open; text: I18n.t("limits.claudeMissingHint"); tone: "mute"; size: Theme.caption; wrapMode: Text.WordWrap; elide: Text.ElideNone }
             Row {
@@ -194,12 +196,12 @@ Flickable {
             width: parent.width
             order: 1
             visible: view.accounts.length === 0
-            T { width: parent.width; text: st.status && st.status.busy ? I18n.t("limits.loading") : I18n.t("limits.empty"); tone: "ink"; wrapMode: Text.WordWrap; elide: Text.ElideNone }
-            T { width: parent.width; visible: !(st.status && st.status.busy); text: I18n.t("limits.emptyHint"); tone: "mute"; size: Theme.caption; wrapMode: Text.WordWrap; elide: Text.ElideNone }
+            T { width: parent.width; text: view.loading ? I18n.t("limits.loading") : I18n.t("limits.empty"); tone: "ink"; wrapMode: Text.WordWrap; elide: Text.ElideNone }
+            T { width: parent.width; visible: !view.loading; text: I18n.t("limits.emptyHint"); tone: "mute"; size: Theme.caption; wrapMode: Text.WordWrap; elide: Text.ElideNone }
             ClaudeSetup {
                 objectName: "claudeSetupEmpty"
                 width: parent.width
-                visible: !(st.status && st.status.busy)
+                visible: !view.loading
                 info: (st.settings || {}).claudeSetup || ({})
             }
         }

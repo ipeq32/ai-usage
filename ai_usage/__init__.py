@@ -1,6 +1,6 @@
 """AI Usage: subscription limits and token usage for Claude Code, Codex and OmniRoute."""
 
-__version__ = '1.3.2'
+__version__ = '1.3.3'
 
 import os as _os
 

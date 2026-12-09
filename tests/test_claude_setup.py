@@ -204,6 +204,23 @@ class SetupInTheWindow(unittest.TestCase):
         self.spin(0.3)
         self.assertTrue(self.visible('claudeSetupSettings'))
 
+    def test_offer_stays_through_a_refresh(self):
+        # a refresh runs every minute and a real fetch takes seconds: the offer, opened or not,
+        # must not blink away meanwhile; only the very first check hides it
+        self.show([self.CODEX], installed=False)
+        self.press('claudeHintOpen')
+        self.backend.status.update(busy=True, updated=1_700_000_000)
+        self.backend.publish(); self.spin(0.3)
+        self.assertTrue(self.visible('claudeHint'))
+        self.assertTrue(self.visible('claudeSetupHint'))
+        self.backend.status.update(busy=True, updated=None)
+        self.backend.publish(); self.spin(0.3)
+        self.assertFalse(self.visible('claudeHint'))
+        self.show([], installed=False)
+        self.backend.status.update(busy=True, updated=1_700_000_000)
+        self.backend.publish(); self.spin(0.3)
+        self.assertTrue(self.visible('claudeSetupEmpty'))
+
     def test_no_offer_once_claude_shows_or_is_turned_off(self):
         claude = {**self.CODEX, 'key': 'k', 'provider': 'Claude', 'agent': 'claude', 'name': 'Claude Code'}
         self.show([self.CODEX, claude], installed=True)
