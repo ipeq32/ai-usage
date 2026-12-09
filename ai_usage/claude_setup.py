@@ -81,8 +81,15 @@ def script(installed):
 
 def child_env():
     """The environment for the terminal: without the library paths a packaged build sets for its
-    own Qt, which would otherwise be loaded into the terminal program."""
+    own Qt, which would otherwise be loaded into the terminal program, and with the session's own
+    Qt settings rather than the ones the app chose for itself."""
+    from . import START_ENV
     env = dict(os.environ)
+    for key, value in START_ENV.items():
+        if value is None:
+            env.pop(key, None)
+        else:
+            env[key] = value
     if getattr(sys, 'frozen', False):
         for key in ('LD_LIBRARY_PATH', 'DYLD_LIBRARY_PATH'):
             original = env.pop(f'{key}_ORIG', None)

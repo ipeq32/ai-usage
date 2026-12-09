@@ -72,6 +72,13 @@ class Commands(unittest.TestCase):
         self.assertNotIn('QML2_IMPORT_PATH', env)
         self.assertNotIn('LD_LIBRARY_PATH_ORIG', env)
 
+    def test_the_terminal_gets_the_sessions_qt_settings_back(self):
+        with patch.dict(os.environ, {'QT_QPA_PLATFORM': 'xcb;wayland', 'QT_QUICK_BACKEND': 'software'}), \
+                patch.dict('ai_usage.START_ENV', {'QT_QPA_PLATFORM': 'wayland', 'QT_QUICK_BACKEND': None}):
+            env = claude_setup.child_env()
+        self.assertEqual(env['QT_QPA_PLATFORM'], 'wayland')
+        self.assertNotIn('QT_QUICK_BACKEND', env)
+
     def test_the_script_runs_in_bash(self):
         # the command line is valid shell: run it with a stand-in claude and no network
         program = self.home / 'claude'
