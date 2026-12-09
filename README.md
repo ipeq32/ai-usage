@@ -41,7 +41,7 @@ Gereken: Python 3.10 veya yenisi. Qt (PySide6) sistemde yoksa kurulum betiği in
 **Linux ve macOS**
 
 ```sh
-git clone <bu-depo> ai-usage && cd ai-usage     # ya da klasörü kopyalayın
+git clone https://github.com/ipeq32/ai-usage && cd ai-usage   # ya da klasörü kopyalayın
 ./install.sh                  # kurar, menüye ekler; Plasma'da bileşeni panele ekler, diğerlerinde tepside başlatır
 ./install.sh --no-autostart   # oturum açılışı girişi olmadan
 ./install.sh --no-plasma      # Plasma'da bile bileşen yerine tepsi ikonu
