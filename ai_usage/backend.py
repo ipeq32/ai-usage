@@ -13,7 +13,7 @@ from pathlib import Path
 
 from PySide6.QtCore import QCoreApplication, QObject, QTimer, QUrl, Property, Signal, Slot
 
-from . import __version__, autostart, i18n, usage_view
+from . import __version__, autostart, claude_setup, i18n, usage_view
 from .local import SourceError
 from .model import Report, fresh, pace
 from .omni import combo_aliases, traffic, whoami
@@ -167,6 +167,7 @@ class Backend(QObject):
         cfg['version'] = __version__
         cfg['plasmoid'] = self.plasmoid
         cfg['dataDir'] = str(self.service.root)
+        cfg['claudeSetup'] = self.claude_setup_info()
         tokens = self.service.secrets.get('router_tokens') or {}
         cfg['routers'] = [{**router, 'hasToken': bool(tokens.get(router.get('id')))} for router in self.cfg.get('routers') or []]
         keys = self.service.secrets.get('api_tokens') or {}
@@ -814,6 +815,24 @@ class Backend(QObject):
         self._detected_at = -DETECT_EVERY      # "Scan logs" also looks for newly installed tools
         self.refresh_tokens(scan=True)
         self.detect()
+
+    def claude_setup_info(self):
+        # a few file checks, at most every few seconds (the document is rebuilt often)
+        now = time.monotonic()
+        if now - getattr(self, '_claude_seen', (-99, None))[0] > 5:
+            self._claude_seen = (now, claude_setup.find())
+        found = self._claude_seen[1]
+        return {'installed': bool(found), 'command': claude_setup.shown_command(found),
+                'failed': getattr(self, '_claude_setup_failed', False)}
+
+    @Slot()
+    def setupClaude(self):
+        """Opens a terminal that installs Claude Code if it is missing and starts its sign-in."""
+        if self.demo:
+            return
+        self._claude_setup_failed = not claude_setup.open_terminal()
+        self._claude_seen = (-99, None)
+        self.publish()
 
     @Slot()
     def openDataDir(self):

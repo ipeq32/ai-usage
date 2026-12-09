@@ -176,6 +176,10 @@ class RemoteBackend(QObject):
         self.call('setAgentLogs', agent, on)
 
     @Slot()
+    def setupClaude(self):
+        self.call('setupClaude')
+
+    @Slot()
     def openDataDir(self):
         from PySide6.QtGui import QDesktopServices
         folder = (self.state.get('settings') or {}).get('dataDir')

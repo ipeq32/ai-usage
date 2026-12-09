@@ -13,7 +13,7 @@ PATH = '/io/aiusage/Backend'
 INTERFACE = 'io.aiusage.Backend'
 
 CALLS = {
-    'refresh': (), 'rescan': (), 'openDataDir': (),
+    'refresh': (), 'rescan': (), 'openDataDir': (), 'setupClaude': (),
     'openWindow': (str,), 'addProfile': (str,), 'addProfilePath': (str, str), 'setAutostart': (bool,),
     'setOption': (str, object), 'setIncluded': (str, bool), 'setAlias': (str, str),
     'setOmni': (str, str), 'testOmni': (str, str), 'removeProfile': (str, str),

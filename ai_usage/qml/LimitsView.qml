@@ -155,6 +155,7 @@ Flickable {
                 width: column.width
                 order: index + 1
                 account: view.shown[index] || ({})
+                claudeSetup: (view.st.settings || {}).claudeSetup || ({})
                 now: view.now
                 onIncludeToggled: function (key, on) { backend.setIncluded(key, on) }
             }
@@ -166,6 +167,12 @@ Flickable {
             visible: view.accounts.length === 0
             T { width: parent.width; text: st.status && st.status.busy ? I18n.t("limits.loading") : I18n.t("limits.empty"); tone: "ink"; wrapMode: Text.WordWrap; elide: Text.ElideNone }
             T { width: parent.width; visible: !(st.status && st.status.busy); text: I18n.t("limits.emptyHint"); tone: "mute"; size: Theme.caption; wrapMode: Text.WordWrap; elide: Text.ElideNone }
+            ClaudeSetup {
+                objectName: "claudeSetupEmpty"
+                width: parent.width
+                visible: !(st.status && st.status.busy)
+                info: (st.settings || {}).claudeSetup || ({})
+            }
         }
 
         Repeater {

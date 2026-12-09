@@ -117,6 +117,7 @@ QtObject {
     function setLocalQuota(id, on) { call("setLocalQuota", [id, on]) }
     function setAgentLogs(id, on) { call("setAgentLogs", [id, on]) }
     function openDataDir() { collapse(); call("openDataDir", []) }
+    function setupClaude() { collapse(); call("setupClaude", []) }
     function openWindow(tab) { collapse(); call("openWindow", [tab || "limits"]) }
     function closePanel() { collapse() }
     function quit() {}

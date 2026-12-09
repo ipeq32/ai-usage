@@ -46,6 +46,8 @@ Claude Code, Codex (ChatGPT), OmniRoute ve diğer AI araçları için **abonelik
 
 Paketler her sistemde tepsi (macOS'ta menü çubuğu) ikonu ve pencereyle çalışır. Oturum açılışında başlama açık gelir: Windows'ta kurulumda seçilir, macOS ve Linux'ta ilk açılışta eklenir; *Ayarlar → Oturum açılınca başlat* ile kapatılabilir. KDE Plasma'nın panel bileşeni paketlerde yoktur, onun için aşağıdaki kaynak koddan kurulumu kullanın.
 
+**Claude'u yalnızca masaüstü uygulamasında ya da claude.ai'de kullanıyorsanız:** AI Usage Claude limitini Claude Code'un girişiyle okur. Claude Code kurulu değilse ya da giriş yapılmamışsa Limitler sekmesinde *Claude Code'u kur ve giriş yap* düğmesi çıkar. Düğme bir terminal penceresinde Anthropic'in resmi kurulum komutunu (`curl -fsSL https://claude.ai/install.sh | bash`, Windows'ta `irm https://claude.ai/install.ps1 | iex`) ve ardından tarayıcıyla girişi başlatır. Claude Code için Claude Pro, Max ya da üstü bir plan gerekir.
+
 **Kaynak koddan kurulum** (Plasma bileşeni dahil). Gereken: Python 3.10 veya yenisi. Qt (PySide6) sistemde yoksa kurulum betiği indirir (~100 MB, bir kez).
 
 **Linux ve macOS**

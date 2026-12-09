@@ -6,6 +6,7 @@ import "."
 Card {
     id: card
     property var account: ({})
+    property var claudeSetup: ({})     // settings.claudeSetup, for a missing Claude Code sign-in
     property real now: Date.now() / 1000
     signal includeToggled(string key, bool on)
     signal openSettings()
@@ -84,6 +85,12 @@ Card {
         tone: card.account.stale ? "warn" : "bad"
         text: card.errorText(card.account) + (card.account.stale && card.account.seen ? " · " + I18n.t("limits.cached", Fmt.ago(card.account.seen)) : "")
               + (card.account.next_check > card.now ? " · " + I18n.t("limits.nextCheck", Fmt.clock(card.account.next_check)) : "")
+    }
+    ClaudeSetup {
+        objectName: "claudeSetupCard"
+        width: parent.width
+        visible: card.account.error === "claude_no_login"
+        info: card.claudeSetup
     }
     Banner {
         width: parent.width
