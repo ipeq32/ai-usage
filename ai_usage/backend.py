@@ -822,8 +822,13 @@ class Backend(QObject):
         if now - getattr(self, '_claude_seen', (-99, None))[0] > 5:
             self._claude_seen = (now, claude_setup.find())
         found = self._claude_seen[1]
+        claude = [account for account in self.accounts if account.get('agent') == 'claude']
         return {'installed': bool(found), 'command': claude_setup.shown_command(found),
-                'failed': getattr(self, '_claude_setup_failed', False)}
+                'failed': getattr(self, '_claude_setup_failed', False),
+                # Claude is on but no Claude account shows at all (no Claude Code on this computer,
+                # or never signed in), or one shows without a sign-in
+                'missing': bool(self.cfg.get('claude')) and not claude,
+                'signedOut': any(account.get('error') == 'claude_no_login' for account in claude)}
 
     @Slot()
     def setupClaude(self):

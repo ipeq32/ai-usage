@@ -39,6 +39,7 @@ DEFAULTS = {
     'theme': 'system', 'language': 'auto',
     'period': '30d', 'agent': 'all', 'route': 'all', 'tab': 'limits',
     'limits_provider': 'all', 'limits_origin': 'all',   # the limits list's filter (view only)
+    'claude_hint': True,     # offer Claude Code's setup in the limits list while no Claude account shows
     'icon_window': 'both',
     'routers': [],           # other routers: [{'id', 'kind', 'url', 'traffic'}]; keys in secrets router_tokens
     'local_quota': [],       # local-login quota readers the user turned on (each reads another tool's login)

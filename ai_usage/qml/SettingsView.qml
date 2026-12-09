@@ -239,6 +239,13 @@ Item {
                             checked: !!view.s[agentCard.modelData]
                             onToggled: function (on) { view.set(agentCard.modelData, on) }
                         }
+                        ClaudeSetup {
+                            objectName: "claudeSetupSettings"
+                            readonly property var state: view.s.claudeSetup || ({})
+                            width: parent.width
+                            visible: agentCard.modelData === "claude" && (!!state.missing || !!state.signedOut)
+                            info: state
+                        }
                         Item {
                             width: parent.width; height: 26
                             T { text: I18n.t("set.profileDirs"); tone: "body"; strong: true; anchors.verticalCenter: parent.verticalCenter }

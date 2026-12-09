@@ -174,6 +174,45 @@ class SetupInTheWindow(unittest.TestCase):
         self.assertIn('claude', texts)
         self.assertTrue(any('giriş yap' in text or 'Sign in' in text for text in texts), texts)
 
+    def visible(self, name):
+        return [item for item in items(self.view.rootObject()) if item.objectName() == name and item.isVisible()]
+
+    def press(self, name):
+        from PySide6.QtCore import QMetaObject
+        [button] = [item for item in items(self.view.rootObject()) if item.objectName() == name]
+        QMetaObject.invokeMethod(button, 'clicked')
+        self.spin(0.3)
+
+    CODEX = {'key': 'c', 'provider': 'Codex', 'agent': 'codex', 'name': 'Codex', 'source': 'Yerel', 'origin': 'local',
+             'error': '', 'windows': [], 'extras': {}}
+
+    def test_other_accounts_without_claude_still_offer_it(self):
+        # no ~/.claude on this computer, a Codex account fills the list: a short offer, setup on demand
+        self.show([self.CODEX], installed=False)
+        self.assertTrue(self.visible('claudeHint'))
+        self.assertFalse(self.visible('claudeSetupHint'), 'the commands show only once asked for')
+        self.press('claudeHintOpen')
+        self.assertTrue(self.visible('claudeSetupHint'))
+        # put away: stays away, and the Claude Code card in Settings keeps the setup
+        self.press('claudeHintHide')
+        self.assertFalse(self.backend.cfg['claude_hint'])
+        self.assertFalse(self.visible('claudeHint'))
+        self.backend.showTab.emit('settings')
+        self.spin(0.3)
+        settings = [item for item in items(self.view.rootObject()) if item.objectName() == 'settingsView'][0]
+        settings.setProperty('page', 'accounts')
+        self.spin(0.3)
+        self.assertTrue(self.visible('claudeSetupSettings'))
+
+    def test_no_offer_once_claude_shows_or_is_turned_off(self):
+        claude = {**self.CODEX, 'key': 'k', 'provider': 'Claude', 'agent': 'claude', 'name': 'Claude Code'}
+        self.show([self.CODEX, claude], installed=True)
+        self.assertFalse(self.visible('claudeHint'))
+        self.assertFalse(self.backend.claude_setup_info()['missing'])
+        self.backend.cfg['claude'] = False
+        self.show([self.CODEX], installed=False)
+        self.assertFalse(self.visible('claudeHint'))
+
     def test_no_terminal_says_so(self):
         with patch.object(claude_setup, 'open_terminal', return_value=False):
             self.backend.setupClaude()

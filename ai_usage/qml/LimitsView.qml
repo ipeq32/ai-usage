@@ -161,6 +161,35 @@ Flickable {
             }
         }
 
+        // Claude is on, other accounts fill the list, but none is Claude's (no Claude Code on this
+        // computer, or never signed in): a short offer that opens the setup. "Hide" puts it away;
+        // the Claude Code card in Settings keeps the setup.
+        Card {
+            id: claudeHint
+            objectName: "claudeHint"
+            readonly property var info: view.settings.claudeSetup || ({})
+            property bool open: false
+            width: parent.width
+            order: 2
+            visible: view.accounts.length > 0 && !view.filtered && !!info.missing
+                     && view.settings.claude_hint !== false && !(st.status && st.status.busy)
+            T { width: parent.width; text: I18n.t("limits.claudeMissing"); tone: "ink"; strong: true; wrapMode: Text.WordWrap; elide: Text.ElideNone }
+            T { width: parent.width; visible: !claudeHint.open; text: I18n.t("limits.claudeMissingHint"); tone: "mute"; size: Theme.caption; wrapMode: Text.WordWrap; elide: Text.ElideNone }
+            Row {
+                visible: !claudeHint.open
+                spacing: Theme.s2
+                Btn { objectName: "claudeHintOpen"; kind: "primary"; icon: "plus"; text: I18n.t("limits.claudeAdd"); onClicked: claudeHint.open = true }
+                Btn { objectName: "claudeHintHide"; kind: "quiet"; text: I18n.t("limits.claudeHide"); tip: I18n.t("limits.claudeHideTip")
+                      onClicked: backend.setOption("claude_hint", false) }
+            }
+            ClaudeSetup {
+                objectName: "claudeSetupHint"
+                width: parent.width
+                visible: claudeHint.open
+                info: claudeHint.info
+            }
+        }
+
         Card {
             width: parent.width
             order: 1
