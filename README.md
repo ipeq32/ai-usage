@@ -174,3 +174,9 @@ Tasarım dili ve hareket kuralları [`DESIGN.md`](DESIGN.md) dosyasındadır (aw
 Süreçler: `ai_usage/daemon.py` arayüzsüz servistir (QCoreApplication; `--service`, ya da Plasma bileşeni kuruluyken menüden açılış). `ai_usage/backend.py` veri tarafıdır: yenileme, bildirim ve durum belgesi. `ai_usage/remote.py` pencere istemcisidir (`--client`): her şeyi servisten D-Bus ile okur ve kapanınca biter. `ai_usage/gui.py` Plasma dışındaki tam uygulamadır: tepsi, panel ve pencere tek süreçtedir; bir dakika gizli kalan panel ve pencere serbest bırakılır.
 
 Bileşeni Plasma'yı yeniden başlatmadan denemek için: `plasmawindowed io.aiusage.plasmoid`.
+
+## Lisans
+
+AI Usage [PolyForm Noncommercial 1.0.0](LICENSE.md) lisanslıdır. Kişisel ve ticari olmayan her kullanım serbesttir: indirip kullanabilir, kodu inceleyip değiştirebilir, ticari olmayan amaçla paylaşabilirsin. Ticari kullanım (satmak, ücretli bir ürün ya da hizmetin parçası yapmak, bir şirkette iş için kullanmak) lisansın kapsamında değildir; bunun için önce izin iste. Paylaşılan her kopyada lisans metni ve `Required Notice` satırı korunmalıdır.
+
+Kullanılan açık kaynak kütüphaneler (Qt for Python ve diğerleri) kendi lisanslarıyla gelir.
