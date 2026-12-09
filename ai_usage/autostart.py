@@ -12,9 +12,27 @@ PLASMOID_ID = 'io.aiusage.plasmoid'
 DBUS_NAME = 'io.aiusage.Daemon'
 
 
+def frozen():
+    """A packaged build (PyInstaller): there is no interpreter and no install script."""
+    return bool(getattr(sys, 'frozen', False))
+
+
+def app_executable():
+    """The packaged app's own program: the one menus and login items start."""
+    if os.environ.get('APPIMAGE'):
+        # an AppImage runs from a mount point that changes every time; the file itself stays put
+        return os.environ['APPIMAGE']
+    exe = Path(sys.executable)
+    if exe.name.lower() == 'ai-usage-cli.exe':
+        exe = exe.with_name('ai-usage.exe')   # Windows' console twin; menus start the windowed program
+    return str(exe)
+
+
 def launch_command(tray=True, flags=None):
     """argv that starts the installed app with the interpreter it was installed into."""
     flags = list(flags) if flags is not None else (['--tray'] if tray else [])
+    if frozen():
+        return [app_executable()] + flags
     script = shutil.which('ai-usage', path=os.pathsep.join(filter(None, [str(Path(sys.executable).parent),
                                                                           os.environ.get('PATH', '')])))
     if script and Path(script).parent == Path(sys.executable).parent:
@@ -39,10 +57,26 @@ def _linux_paths():
             _xdg('XDG_CONFIG_HOME', '.config') / 'autostart' / f'{APP_ID}.desktop')
 
 
-def _desktop_entry(argv, comment, not_show_in=''):
+def _desktop_icon():
     icon = Path(__file__).with_name('icon.svg')
+    if not icon.exists():
+        return 'utilities-system-monitor'
+    if not frozen():
+        return str(icon)
+    # a packaged app's own files can move (an AppImage is mounted at a new path on every run),
+    # so the entry names a copy in the user's icon theme instead
+    target = _xdg('XDG_DATA_HOME', '.local/share') / 'icons/hicolor/scalable/apps' / f'{APP_ID}.svg'
+    try:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(icon, target)
+    except OSError:
+        return 'utilities-system-monitor'
+    return APP_ID
+
+
+def _desktop_entry(argv, comment, not_show_in=''):
     return ('[Desktop Entry]\nType=Application\nName=AI Usage\n'
-            f'Comment={comment}\nIcon={icon if icon.exists() else "utilities-system-monitor"}\n'
+            f'Comment={comment}\nIcon={_desktop_icon()}\n'
             f'Exec={" ".join(desktop_quote(part) for part in argv)}\nTerminal=false\n'
             'Categories=Utility;Monitor;\nStartupNotify=false\nX-GNOME-Autostart-enabled=true\n'
             + (f'NotShowIn={not_show_in};\n' if not_show_in else ''))
@@ -136,6 +170,28 @@ def remove_menu():
         _linux_paths()[0].unlink(missing_ok=True)
     elif os.name == 'nt' and os.environ.get('APPDATA'):
         (Path(os.environ['APPDATA']) / 'Microsoft/Windows/Start Menu/Programs/AI Usage.lnk').unlink(missing_ok=True)
+
+
+def packaged_setup(root):
+    """What install.sh does for a source install, done by a packaged build when it starts.
+    The login item is on by default, as with install.sh; it is rewritten on every start so it
+    follows an app that was moved, and left alone once the user turns it off. An AppImage also
+    keeps its own menu entry. The Windows installer makes its Start menu entry and login item
+    itself (same names as below), so nothing is done there."""
+    if not frozen() or os.name == 'nt':
+        return
+    marker = Path(root) / 'packaged-setup'
+    first = not marker.exists()
+    try:
+        if sys.platform.startswith('linux') and os.environ.get('APPIMAGE'):
+            install_menu()
+        if first or enabled():
+            enable()
+        if first:
+            Path(root).mkdir(parents=True, exist_ok=True, mode=0o700)
+            marker.write_text('login item set up once; turning it off in Settings is kept\n', encoding='utf-8')
+    except OSError:
+        pass   # a read-only home or a locked file must not keep the app from starting
 
 
 # Plasma widget ---------------------------------------------------------------------------

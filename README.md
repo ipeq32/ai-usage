@@ -36,7 +36,17 @@ Claude Code, Codex (ChatGPT), OmniRoute ve diğer AI araçları için **abonelik
 
 ## Kurulum
 
-Gereken: Python 3.10 veya yenisi. Qt (PySide6) sistemde yoksa kurulum betiği indirir (~100 MB, bir kez).
+**Hazır paketler (Python gerekmez).** [Son sürüm](https://github.com/ipeq32/ai-usage/releases/latest) sayfasından sisteminize uygun dosyayı indirin:
+
+| Sistem | Dosya | Kurulum |
+|---|---|---|
+| Windows 10 ve 11 (x64) | `AI-Usage-<sürüm>-win-x64.exe` | Kullanıcı hesabına kurulur, yönetici yetkisi istemez. Başlat menüsüne eklenir; isteğe bağlı oturum açılışı. "Windows bilgisayarınızı korudu" çıkarsa *Ek bilgi → Yine de çalıştır*. |
+| macOS 14 ve sonrası | `AI-Usage-<sürüm>-mac-arm64.dmg` (Apple Silicon), `-mac-x64.dmg` (Intel) | *AI Usage*'ı Uygulamalar klasörüne sürükleyin; menü çubuğunda çalışır. Paket bir geliştirici sertifikasıyla imzalı değil: ilk açılışı macOS engellerse *Sistem Ayarları → Gizlilik ve Güvenlik → Yine de Aç*. |
+| Linux x86_64 | `AI-Usage-<sürüm>-linux-x86_64.AppImage`, `-linux-amd64.deb`, `-linux-x86_64.rpm` | AppImage kurulum istemez: `chmod +x` verip çalıştırın, ilk açılışta uygulama menüsüne eklenir. deb ve rpm `/opt/ai-usage` altına kurar ve `ai-usage` komutunu ekler. Ubuntu 22.04, Debian 12 ya da daha yenisi gerekir. |
+
+Paketler her sistemde tepsi (macOS'ta menü çubuğu) ikonu ve pencereyle çalışır. İlk açılışta oturum açılışında başlama açılır; *Ayarlar → Oturum açılınca başlat* ile kapatılabilir. KDE Plasma'nın panel bileşeni paketlerde yoktur, onun için aşağıdaki kaynak koddan kurulumu kullanın.
+
+**Kaynak koddan kurulum** (Plasma bileşeni dahil). Gereken: Python 3.10 veya yenisi. Qt (PySide6) sistemde yoksa kurulum betiği indirir (~100 MB, bir kez).
 
 **Linux ve macOS**
 
@@ -136,6 +146,8 @@ ai-usage-cli doctor                 # her kaynağı tek tek denetler, neyin nede
 ai-usage-cli install | uninstall    # menü ve oturum açılışı girişleri
 ai-usage --service                  # arayüzsüz servis (Plasma bileşeni bunu D-Bus ile kendisi başlatır)
 ```
+
+`ai-usage-cli` komutunu kurulum betiği ekler. Hazır paketlerde aynı komutlar şöyle çalışır: Linux'ta `ai-usage status`, Windows'ta kurulum klasöründeki `ai-usage-cli.exe status`, macOS'ta `"/Applications/AI Usage.app/Contents/MacOS/ai-usage" status`.
 
 ## Sayılar nasıl hesaplanır
 

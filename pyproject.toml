@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "ai-usage-tray"
-version = "1.2.1"
+version = "1.3.0"
 description = "Claude Code, Codex ve OmniRoute için abonelik limitleri ve token kullanımı: sistem tepsisi uygulaması"
 readme = "README.md"
 requires-python = ">=3.10"

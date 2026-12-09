@@ -334,9 +334,42 @@ class App(QObject):
             QTimer.singleShot(1000, give_back_memory)
 
 
-def run(root, demo=False, mode='window'):
+def smoke_report(app, main, messages):
+    """What --smoke checks in a built package: the window's QML loaded and drew, nothing in the
+    QML complained, the pluggable sources were all packaged, and menus would start this program."""
+    from . import __version__, logs, quota, routers
+    view = main.window.view if main.window is not None else None
+    image = view.grab().toImage() if view is not None else None
+    colours = set()
+    if image is not None and not image.isNull():
+        step_x, step_y = max(1, image.width() // 32), max(1, image.height() // 32)
+        for y in range(0, image.height(), step_y):
+            for x in range(0, image.width(), step_x):
+                colours.add(image.pixel(x, y))
+    qml = [m for m in messages if '.qml' in m or 'qrc:' in m or 'QML' in m]
+    counts = {'logs': len(logs.sources()), 'quota': len(quota.providers()), 'routers': len(routers.routers())}
+    launch = autostart.launch_command(tray=True)
+    checks = {
+        'window': view is not None and view.rootObject() is not None and not view.errors(),
+        'drawn': len(colours) >= 8,
+        'qml_clean': not qml,
+        'sources': all(counts.values()),
+        'launch': launch[-1] == '--tray' and (not autostart.frozen() or launch[0] == autostart.app_executable()),
+    }
+    return {'smoke': 'ok' if all(checks.values()) else 'fail', 'version': __version__,
+            'platform': sys.platform, 'qt_platform': app.platformName(), 'frozen': autostart.frozen(),
+            'checks': checks, 'counts': counts, 'colours': len(colours), 'launch': launch,
+            'qml_messages': qml[:20]}
+
+
+def run(root, demo=False, mode='window', smoke=None):
     if mode == 'service':
         return run_service(root, demo)
+    messages = []
+    if smoke:
+        from PySide6.QtCore import qInstallMessageHandler
+        qInstallMessageHandler(lambda kind, context, text: messages.append(
+            f'{text} ({context.file}:{context.line})' if context.file else text))
     # software drawing: a few small views do not need the GPU, and a GL context (Mesa, drivers)
     # costs far more memory than the pixels it saves. QT_QUICK_BACKEND=opengl brings it back.
     os.environ.setdefault('QT_QUICK_BACKEND', 'software')
@@ -367,4 +400,13 @@ def run(root, demo=False, mode='window'):
                 connection.readyRead.connect(lambda: main.open_window(
                     bytes(connection.readAll()).decode(errors='replace').partition(':')[2]))
         server.newConnection.connect(incoming)
+    if smoke:
+        import json
+
+        def finish():
+            report = smoke_report(app, main, messages)
+            Path(smoke).write_text(json.dumps(report, indent=1, ensure_ascii=False), encoding='utf-8')
+            app.exit(0 if report['smoke'] == 'ok' else 1)
+        # long enough for the entrance motion and the first (sample) refresh to land
+        QTimer.singleShot(int(os.environ.get('AI_USAGE_SMOKE_MS', '4000')), finish)
     return app.exec()

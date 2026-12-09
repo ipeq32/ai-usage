@@ -1,0 +1,4 @@
+#!/bin/sh
+# AppImage entry: the PyInstaller folder sits under usr/lib/ai-usage
+here=$(dirname "$(readlink -f "$0")")
+exec "$here/usr/lib/ai-usage/ai-usage" "$@"

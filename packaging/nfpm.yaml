@@ -1,0 +1,70 @@
+# .deb and .rpm from the PyInstaller folder (packaging/build-linux.sh fills in VERSION).
+name: ai-usage
+arch: amd64
+platform: linux
+version: ${VERSION}
+section: utils
+priority: optional
+maintainer: Tunahan İPEK
+vendor: Tunahan İPEK
+homepage: https://github.com/ipeq32/ai-usage
+license: MIT with Commons Clause
+description: |-
+  AI subscription limits and token usage in one ring.
+  Shows what is left of your Claude, Codex and other AI subscriptions, and counts the
+  tokens your coding agents use, from their local logs.
+# What the bundled Qt needs from the system for its X11/Wayland window (found by installing the
+# package on clean Ubuntu 22.04: these were the libraries its plugins could not resolve). GTK and
+# the rest stay optional: Qt skips a plugin whose libraries are missing.
+overrides:
+  deb:
+    depends:
+      - libc6 (>= 2.34)
+      - libglib2.0-0
+      - libdbus-1-3
+      - libfontconfig1
+      - libgl1
+      - libegl1
+      - libxkbcommon0
+      - libxkbcommon-x11-0
+      - libxcb-cursor0
+      - libxcb-icccm4
+      - libxcb-image0
+      - libxcb-keysyms1
+      - libxcb-render-util0
+      - libxcb-shape0
+      - libxcb-xkb1
+      - libwayland-client0
+      - libwayland-cursor0
+      - libwayland-egl1
+  rpm:
+    depends:
+      - glibc >= 2.34
+      - glib2
+      - dbus-libs
+      - fontconfig
+      - libglvnd-glx
+      - libglvnd-egl
+      - libxkbcommon
+      - libxkbcommon-x11
+      - xcb-util-cursor
+      - xcb-util-wm
+      - xcb-util-image
+      - xcb-util-keysyms
+      - xcb-util-renderutil
+      - libwayland-client
+      - libwayland-cursor
+      - libwayland-egl
+contents:
+  - src: dist/ai-usage
+    dst: /opt/ai-usage
+    type: tree
+  - src: /opt/ai-usage/ai-usage
+    dst: /usr/bin/ai-usage
+    type: symlink
+  - src: build/linux/io.aiusage.Tray.desktop
+    dst: /usr/share/applications/io.aiusage.Tray.desktop
+  - src: ai_usage/icon.svg
+    dst: /usr/share/icons/hicolor/scalable/apps/io.aiusage.Tray.svg
+  - src: LICENSE.md
+    dst: /usr/share/doc/ai-usage/LICENSE.md

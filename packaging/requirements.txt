@@ -1,0 +1,4 @@
+# Pinned build tools for the packages (.github/workflows/paketler.yml); the app itself needs only PySide6.
+PySide6-Essentials==6.12.1
+pyinstaller==6.22.3
+pillow==13.0.0

@@ -146,6 +146,8 @@ def main(argv=None):
     parser.add_argument('--client', action='store_true', help=argparse.SUPPRESS)   # window of a running service
     parser.add_argument('--tab', default='limits', choices=['limits', 'tokens', 'settings'], help=argparse.SUPPRESS)
     parser.add_argument('--pick', default='', choices=['', 'claude', 'codex'], help=argparse.SUPPRESS)
+    # packaging check: opens the window on sample data, writes a JSON report to FILE and exits
+    parser.add_argument('--smoke', metavar='FILE', help=argparse.SUPPRESS)
     sub = parser.add_subparsers(dest='command')
     status = sub.add_parser('status', help='limitleri ve token özetini yazdır')
     status.add_argument('--json', action='store_true', help='makine okunur JSON')
@@ -201,6 +203,10 @@ def main(argv=None):
         # draws in software; the views are light enough for that. A user's own choice wins.
         os.environ['QT_QPA_PLATFORM'] = 'xcb;wayland'
         os.environ.setdefault('QT_QUICK_BACKEND', 'software')
+    if args.smoke:
+        from .gui import run
+        with tempfile.TemporaryDirectory() as temporary:
+            return run(Path(temporary), demo=True, mode='window', smoke=args.smoke)
     if args.client:
         from .remote import run_client
         return run_client(args.tab, args.pick)
@@ -216,6 +222,7 @@ def main(argv=None):
         with tempfile.TemporaryDirectory() as temporary:
             return run(Path(temporary), demo=True, mode=mode)
     root.mkdir(parents=True, exist_ok=True, mode=0o700)
+    autostart.packaged_setup(root)
     return run(root, mode=mode)
 
 

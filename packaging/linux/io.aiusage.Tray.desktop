@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=AI Usage
+Comment=AI subscription limits and token usage
+Comment[tr]=AI abonelik limitleri ve token kullanımı
+Exec=@EXEC@
+Icon=io.aiusage.Tray
+Terminal=false
+Categories=Utility;Monitor;
+StartupNotify=false
