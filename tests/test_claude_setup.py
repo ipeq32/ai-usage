@@ -151,7 +151,7 @@ class SetupInTheWindow(unittest.TestCase):
         shown, _ = self.setups()
         self.assertEqual([item.objectName() for item in shown], ['claudeSetupEmpty'])
         texts = [item.property('text') for item in items(shown[0]) if item.property('text')]
-        self.assertIn('curl -fsSL https://claude.ai/install.sh | bash\nclaude', texts)
+        self.assertIn(claude_setup.shown_command(None), texts)
         self.assertTrue(any('Claude Code’u kur' in text or 'Install Claude Code' in text for text in texts), texts)
         with patch.object(claude_setup, 'open_terminal', return_value=True) as opened:
             self.backend.setupClaude()

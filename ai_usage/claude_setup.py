@@ -131,10 +131,9 @@ def powershell_argv(text):
             '-EncodedCommand', base64.b64encode(text.encode('utf-16-le')).decode('ascii')]
 
 
-def open_terminal():
-    """Opens the window. Returns True if it was started."""
-    installed = find()
-    text = script(installed)
+def open_terminal(text=None):
+    """Opens the window. Returns True if it was started. `text` replaces the commands (CI probe)."""
+    text = text or script(find())
     env = child_env()
     try:
         if sys.platform == 'darwin':
@@ -148,9 +147,13 @@ def open_terminal():
         argv = terminal_argv(text)
         if not argv:
             return False
-        flags = getattr(subprocess, 'CREATE_NEW_CONSOLE', 0) if os.name == 'nt' else 0
-        subprocess.Popen(argv, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                         stderr=subprocess.DEVNULL, start_new_session=os.name != 'nt', creationflags=flags)
+        if os.name == 'nt':
+            # no redirection: the new console window is PowerShell's input and output (with any
+            # redirection Windows hands the child those handles instead, and claude gets no keyboard)
+            subprocess.Popen(argv, env=env, creationflags=subprocess.CREATE_NEW_CONSOLE)
+        else:
+            subprocess.Popen(argv, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                             stderr=subprocess.DEVNULL, start_new_session=True)
         return True
     except OSError:
         return False

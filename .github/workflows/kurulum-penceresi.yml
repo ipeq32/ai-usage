@@ -1,0 +1,64 @@
+# Opens the Claude Code setup window on each system the way the button in the Limits tab does, with a
+# stand-in command that reports whether it got keyboard input (not a file or a pipe), and keeps
+# a screenshot of the desktop on Windows and macOS. Nothing is installed and no one signs in.
+name: Kurulum penceresi
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+jobs:
+  probe:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Linux (xterm on a virtual screen)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends xterm xvfb
+          out="$RUNNER_TEMP/probe.txt"
+          xvfb-run -a sh -c "python packaging/probe_terminal.py '$out'; for i in \$(seq 40); do [ -s '$out' ] && break; sleep 1; done"
+          cat "$out"; grep -q 'in=tty' "$out"
+
+      - name: Windows (pythonw, without a console like the app)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $out = Join-Path $env:RUNNER_TEMP 'probe.txt'
+          $pyw = Join-Path (Split-Path (Get-Command python).Source) 'pythonw.exe'
+          $p = Start-Process -FilePath $pyw -ArgumentList 'packaging/probe_terminal.py', "`"$out`"" -Wait -PassThru
+          "started: exit $($p.ExitCode), opened: $(Get-Content "$env:RUNNER_TEMP\probe.opened" -ErrorAction SilentlyContinue)"
+          for ($i = 0; $i -lt 40 -and -not (Test-Path $out); $i++) { Start-Sleep 1 }
+          Start-Sleep 3
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $b = [System.Windows.Forms.SystemInformation]::VirtualScreen
+          $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+          [System.Drawing.Graphics]::FromImage($bmp).CopyFromScreen($b.Left, $b.Top, 0, 0, $bmp.Size)
+          $bmp.Save("$PWD\probe-windows.png")
+          Get-Content $out
+          if (-not ((Get-Content $out -Raw) -match 'in=False')) { exit 1 }
+
+      - name: macOS (Terminal)
+        if: runner.os == 'macOS'
+        run: |
+          out="$RUNNER_TEMP/probe.txt"
+          python packaging/probe_terminal.py "$out"
+          for i in $(seq 60); do [ -s "$out" ] && break; sleep 1; done
+          sleep 3; screencapture -x probe-mac.png || true
+          cat "$out"; grep -q 'in=tty' "$out"
+
+      - uses: actions/upload-artifact@v4
+        if: always() && runner.os != 'Linux'
+        with:
+          name: probe-${{ runner.os }}
+          path: probe-*.png
+          if-no-files-found: ignore
