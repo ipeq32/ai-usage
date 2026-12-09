@@ -44,7 +44,7 @@ Claude Code, Codex (ChatGPT), OmniRoute ve diğer AI araçları için **abonelik
 | macOS 14 ve sonrası | `AI-Usage-<sürüm>-mac-arm64.dmg` (Apple Silicon), `-mac-x64.dmg` (Intel) | *AI Usage*'ı Uygulamalar klasörüne sürükleyin; menü çubuğunda çalışır. Paket bir geliştirici sertifikasıyla imzalı değil: ilk açılışı macOS engellerse *Sistem Ayarları → Gizlilik ve Güvenlik → Yine de Aç*. |
 | Linux x86_64 | `AI-Usage-<sürüm>-linux-x86_64.AppImage`, `-linux-amd64.deb`, `-linux-x86_64.rpm` | AppImage kurulum istemez: `chmod +x` verip çalıştırın, ilk açılışta uygulama menüsüne eklenir. deb ve rpm `/opt/ai-usage` altına kurar ve `ai-usage` komutunu ekler. Ubuntu 22.04, Debian 12 ya da daha yenisi gerekir. |
 
-Paketler her sistemde tepsi (macOS'ta menü çubuğu) ikonu ve pencereyle çalışır. İlk açılışta oturum açılışında başlama açılır; *Ayarlar → Oturum açılınca başlat* ile kapatılabilir. KDE Plasma'nın panel bileşeni paketlerde yoktur, onun için aşağıdaki kaynak koddan kurulumu kullanın.
+Paketler her sistemde tepsi (macOS'ta menü çubuğu) ikonu ve pencereyle çalışır. Oturum açılışında başlama açık gelir: Windows'ta kurulumda seçilir, macOS ve Linux'ta ilk açılışta eklenir; *Ayarlar → Oturum açılınca başlat* ile kapatılabilir. KDE Plasma'nın panel bileşeni paketlerde yoktur, onun için aşağıdaki kaynak koddan kurulumu kullanın.
 
 **Kaynak koddan kurulum** (Plasma bileşeni dahil). Gereken: Python 3.10 veya yenisi. Qt (PySide6) sistemde yoksa kurulum betiği indirir (~100 MB, bir kez).
 
@@ -71,7 +71,7 @@ Kurmadan denemek için proje klasöründe `python3 -m ai_usage --demo` çalışt
 
 Plasma'da bileşen, sistem tepsisinin hemen soluna bir kez eklenir; sonra panelde istediğiniz yere taşıyabilirsiniz. Bileşen güncellenince Plasma eski arayüzü belleğinde tutar. Yeni görünüm için `systemctl --user restart plasma-plasmashell` çalıştırın ya da oturumu kapatıp açın.
 
-**Platform durumu:** Linux'ta KDE Plasma 6.8 Wayland oturumunda test edildi: bileşen, D-Bus servisi ve yerel Wayland penceresi. Wayland'de bileşen olmadan çalışan tepsi paneli, ikonun yanında açılabilmek için XWayland kullanır ve yazılımla çizilir. XWayland'de GPU ile çizilen Qt Quick bazı sürücülerde (ör. NVIDIA) siyah çıkıyor. macOS ve Windows kod yolları (Keychain, LaunchAgent, kayıt defteri ve Başlat menüsü) yazıldı ancak bu sürümde o sistemlerde denenmedi. GNOME'da tepsi ikonu için AppIndicator eklentisi gerekir. Linux'ta tepsi panelinin tam olarak ikonun yanında açılması için isteğe bağlı `PyGObject` kullanılır; dağıtımların çoğunda zaten kuruludur.
+**Platform durumu:** Linux'ta KDE Plasma 6.8 Wayland oturumunda test edildi: bileşen, D-Bus servisi ve yerel Wayland penceresi. Wayland'de bileşen olmadan çalışan tepsi paneli, ikonun yanında açılabilmek için XWayland kullanır ve yazılımla çizilir. XWayland'de GPU ile çizilen Qt Quick bazı sürücülerde (ör. NVIDIA) siyah çıkıyor. Hazır paketler (1.3.0) GitHub Actions'ta her sistemde kurulup örnek veriyle açıldı; Windows'ta kurulum programının Başlat menüsü ve oturum açılışı girişleri ile kaldırma da denetlendi, Linux'ta ilk açılış temiz bir Ubuntu 24.04'te denendi. macOS'ta Keychain okuma ve LaunchAgent, Windows ve macOS'ta gerçek hesaplarla kullanım henüz denenmedi. GNOME'da tepsi ikonu için AppIndicator eklentisi gerekir. Linux'ta tepsi panelinin tam olarak ikonun yanında açılması için isteğe bağlı `PyGObject` kullanılır; dağıtımların çoğunda zaten kuruludur.
 
 ## Kaynakları bağlama
 
