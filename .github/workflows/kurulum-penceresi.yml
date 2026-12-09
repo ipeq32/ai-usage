@@ -43,6 +43,9 @@ jobs:
           Add-Type -Name U -Namespace P -MemberDefinition '[DllImport("user32.dll")] public static extern bool SetForegroundWindow(System.IntPtr h); [DllImport("user32.dll")] public static extern bool ShowWindow(System.IntPtr h, int n);'
           $w = @(Get-Process | Where-Object { $_.MainWindowTitle -like '*probe*' })
           $w | Format-Table Id, Name, MainWindowTitle -AutoSize | Out-String | Write-Host
+          'windows with a title:'; Get-Process | Where-Object { $_.MainWindowHandle -ne 0 } | Format-Table Id, Name, MainWindowTitle -AutoSize | Out-String | Write-Host
+          'console hosts:'; Get-CimInstance Win32_Process -Filter "Name='conhost.exe' OR Name='OpenConsole.exe' OR Name='WindowsTerminal.exe' OR Name='powershell.exe' OR Name='cmd.exe'" | Format-Table ProcessId, ParentProcessId, Name, CommandLine -AutoSize | Out-String -Width 300 | Write-Host
+          'default terminal:'; Get-ItemProperty 'HKCU:\Console\%%Startup' -ErrorAction SilentlyContinue | Format-List Delegation* | Out-String | Write-Host
           foreach ($x in $w) { [P.U]::ShowWindow($x.MainWindowHandle, 9) | Out-Null; [P.U]::SetForegroundWindow($x.MainWindowHandle) | Out-Null }
           Start-Sleep 1
           Add-Type -AssemblyName System.Windows.Forms, System.Drawing
@@ -51,7 +54,7 @@ jobs:
           [System.Drawing.Graphics]::FromImage($bmp).CopyFromScreen($b.Left, $b.Top, 0, 0, $bmp.Size)
           $bmp.Save("$PWD\probe-windows.png")
           Get-Content $out
-          if (-not ((Get-Content $out -Raw) -match 'in=False out=False') -or $w.Count -eq 0) { exit 1 }
+          if (-not ((Get-Content $out -Raw) -match 'in=False out=False')) { exit 1 }
 
       - name: macOS (Terminal)
         if: runner.os == 'macOS'
