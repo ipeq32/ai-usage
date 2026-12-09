@@ -16,10 +16,9 @@ def main(out):
     out = Path(out).resolve()
     out.unlink(missing_ok=True)
     if os.name == 'nt':
-        text = (f"'in=' + [Console]::IsInputRedirected + ' out=' + [Console]::IsOutputRedirected"
-                f" | Out-File -Encoding ascii '{out}'; Write-Host 'AI Usage probe'; Start-Sleep 25; exit")
+        text = f"$Host.UI.RawUI.WindowTitle = 'AI Usage probe'; 'in=' + [Console]::IsInputRedirected + ' out=' + [Console]::IsOutputRedirected | Out-File -Encoding ascii '{out}'; Write-Host 'AI Usage probe'; Start-Sleep 40; exit"
     else:
-        text = (f"{{ [ -t 0 ] && echo in=tty || echo in=redirected; }} > '{out}'; echo 'AI Usage probe'; sleep 25; exit")
+        text = f"{{ [ -t 0 ] && echo in=tty || echo in=redirected; }} > '{out}'; echo 'AI Usage probe'; sleep 40; exit"
     opened = claude_setup.open_terminal(text)
     out.with_suffix('.opened').write_text(str(opened))
     return 0 if opened else 1
