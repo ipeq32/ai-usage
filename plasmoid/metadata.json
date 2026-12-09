@@ -1,0 +1,17 @@
+{
+    "KPlugin": {
+        "Authors": [{ "Name": "AI Usage" }],
+        "Category": "System Information",
+        "Description": "Subscription limits and token usage for Claude Code, Codex and OmniRoute",
+        "Description[tr]": "Claude Code, Codex ve OmniRoute için abonelik limitleri ve token kullanımı",
+        "Icon": "view-statistics",
+        "Id": "io.aiusage.plasmoid",
+        "License": "PolyForm-Noncommercial-1.0.0",
+        "Name": "AI Usage",
+        "Version": "1.4"
+    },
+    "KPackageStructure": "Plasma/Applet",
+    "X-Plasma-API-Minimum-Version": "6.0",
+    "X-Plasma-NotificationArea": "true",
+    "X-Plasma-NotificationAreaCategory": "SystemServices"
+}

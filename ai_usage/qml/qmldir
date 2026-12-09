@@ -1,0 +1,5 @@
+module AiUsage
+singleton Theme 1.0 Theme.qml
+singleton I18n 1.0 I18n.qml
+singleton Fmt 1.0 Fmt.qml
+singleton Motion 1.0 Motion.qml

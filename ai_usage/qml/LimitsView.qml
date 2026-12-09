@@ -1,0 +1,181 @@
+import QtQuick
+import QtQuick.Controls.Basic
+import "."
+
+Flickable {
+    id: view
+    property var st: ({})
+    property real now: Date.now() / 1000
+    contentHeight: column.height + Theme.s4
+    clip: true
+    boundsBehavior: Flickable.StopAtBounds
+    ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+
+    readonly property var accounts: st.accounts || []
+    readonly property var settings: st.settings || ({})
+
+    // the list's filter: by provider and by where the numbers come from. It only narrows the
+    // list: the ring above and the panel icon still use every included account.
+    function distinct(field) {
+        var seen = {}, out = []
+        for (var i = 0; i < accounts.length; i++) {
+            var value = accounts[i][field]
+            if (value && !seen[value]) { seen[value] = true; out.push(value) }
+        }
+        return out
+    }
+    readonly property var providers: distinct("provider")
+    readonly property var origins: distinct("origin")
+    // a stored choice that no current account has (a source was removed) shows everything
+    readonly property string provider: providers.indexOf(settings.limits_provider) >= 0 ? settings.limits_provider : "all"
+    readonly property string origin: origins.indexOf(settings.limits_origin) >= 0 ? settings.limits_origin : "all"
+    readonly property bool filtered: provider !== "all" || origin !== "all"
+    readonly property var shown: accounts.filter(function (a) {
+        return (provider === "all" || a.provider === provider) && (origin === "all" || a.origin === origin)
+    })
+    // the window that drives the tray number: least remaining among current, included windows
+    // of the kinds chosen for the icon in the settings
+    readonly property var kinds: settings.icon_window === "session" ? [300] : settings.icon_window === "weekly" ? [10080] : [300, 10080]
+    readonly property var tightest: {
+        var best = null
+        for (var i = 0; i < accounts.length; i++) {
+            var a = accounts[i]
+            if (!a.included || a.stale) continue
+            for (var j = 0; j < a.windows.length; j++) {
+                var w = a.windows[j]
+                if (!w.general || !w.fresh || kinds.indexOf(w.minutes) < 0) continue
+                if (!best || w.remaining < best.w.remaining) best = { a: a, w: w }
+            }
+        }
+        return best
+    }
+
+    Timer { interval: 30000; running: view.visible; repeat: true; onTriggered: view.now = Date.now() / 1000 }
+
+    Column {
+        id: column
+        width: view.width
+        spacing: Theme.s3
+
+        // the tightest window: a ring like the tray icon, its number counting up on entrance
+        Card {
+            id: hero
+            width: parent.width
+            visible: view.tightest !== null
+            order: 0
+            readonly property real remain: view.tightest ? view.tightest.w.remaining : 0
+            readonly property color tone: remain <= 10 ? Theme.bad : remain <= 30 ? Theme.warn : Theme.good
+            Item {
+                width: parent.width
+                height: 64
+                Ring {
+                    id: gauge
+                    width: 64; height: 64
+                    value: hero.remain
+                    color: hero.tone
+                }
+                Count {
+                    anchors.centerIn: gauge
+                    value: gauge.value
+                    format: function (v) { return Fmt.pct(Math.round(v)) }
+                    tone: "ink"; strong: true; size: Theme.heading
+                }
+                Column {
+                    anchors.left: gauge.right; anchors.leftMargin: Theme.s4
+                    anchors.right: parent.right
+                    anchors.verticalCenter: parent.verticalCenter
+                    spacing: 3
+                    T { width: parent.width; text: I18n.t("limits.tightest"); tone: "ink"; strong: true; size: Theme.bodyMd }
+                    T {
+                        width: parent.width
+                        text: view.tightest ? view.tightest.a.provider + (view.tightest.a.plan ? " " + view.tightest.a.plan : "") + " · "
+                              + (view.tightest.w.kind === "session" ? I18n.t("win.session") : I18n.t("win.weekly")) : ""
+                        tone: "body"; size: Theme.caption
+                    }
+                    T {
+                        width: parent.width
+                        visible: text !== ""
+                        text: view.tightest && view.tightest.w.reset ? I18n.t("limits.resetsShort", Fmt.span(view.tightest.w.reset - view.now)) : ""
+                        tone: "mute"; size: Theme.caption
+                    }
+                }
+            }
+        }
+
+        Row {
+            width: parent.width
+            spacing: Theme.s2
+            visible: view.accounts.length > 1 && (view.providers.length > 1 || view.origins.length > 1)
+            Select {
+                width: (parent.width - Theme.s2) / 2
+                value: view.provider
+                model: [{ key: "all", label: I18n.t("limits.allProviders") }].concat(
+                           view.providers.map(function (p) { return { key: p, label: p } }))
+                onPicked: function (key) { backend.setOption("limits_provider", key) }
+            }
+            Select {
+                width: (parent.width - Theme.s2) / 2
+                value: view.origin
+                model: [{ key: "all", label: I18n.t("limits.allOrigins") }].concat(
+                           view.origins.map(function (o) { return { key: o, label: I18n.t("origin." + o) } }))
+                onPicked: function (key) { backend.setOption("limits_origin", key) }
+            }
+        }
+        Item {
+            width: parent.width
+            height: 18
+            visible: view.filtered && view.shown.length > 0
+            T {
+                anchors.verticalCenter: parent.verticalCenter
+                text: I18n.t("limits.shown", view.shown.length, view.accounts.length)
+                tone: "mute"; size: Theme.caption
+            }
+            T {
+                anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
+                text: I18n.t("limits.clearFilter"); tone: "body"; size: Theme.caption
+                font.underline: true
+                MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor
+                            onClicked: { backend.setOption("limits_provider", "all"); backend.setOption("limits_origin", "all") } }
+            }
+        }
+        Card {
+            width: parent.width
+            order: 1
+            visible: view.filtered && view.shown.length === 0 && view.accounts.length > 0
+            T { width: parent.width; text: I18n.t("limits.noMatch"); tone: "ink"; wrapMode: Text.WordWrap; elide: Text.ElideNone }
+            Btn { text: I18n.t("limits.clearFilter"); kind: "quiet"
+                  onClicked: { backend.setOption("limits_provider", "all"); backend.setOption("limits_origin", "all") } }
+        }
+
+        // a count model keeps each card alive across refreshes, so meters glide to new values
+        Repeater {
+            model: view.shown.length
+            delegate: AccountCard {
+                required property int index
+                width: column.width
+                order: index + 1
+                account: view.shown[index] || ({})
+                now: view.now
+                onIncludeToggled: function (key, on) { backend.setIncluded(key, on) }
+            }
+        }
+
+        Card {
+            width: parent.width
+            order: 1
+            visible: view.accounts.length === 0
+            T { width: parent.width; text: st.status && st.status.busy ? I18n.t("limits.loading") : I18n.t("limits.empty"); tone: "ink"; wrapMode: Text.WordWrap; elide: Text.ElideNone }
+            T { width: parent.width; visible: !(st.status && st.status.busy); text: I18n.t("limits.emptyHint"); tone: "mute"; size: Theme.caption; wrapMode: Text.WordWrap; elide: Text.ElideNone }
+        }
+
+        Repeater {
+            model: st.notes || []
+            delegate: Banner {
+                required property string modelData
+                width: column.width
+                tone: "info"
+                text: modelData
+            }
+        }
+    }
+}

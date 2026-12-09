@@ -1,0 +1,176 @@
+# AI Usage
+
+Claude Code, Codex (ChatGPT), OmniRoute ve diğer AI araçları için **abonelik limitlerini**, **bakiyeleri** ve **token kullanımını** gösteren masaüstü uygulaması. Hangi kaynağın ne kadar sınandığı aşağıdaki [destek tablosunda](#desteklenen-kaynaklar) yazıyor. Paneldeki halka en kısıtlı pencerede kalan yüzdeyi gösterir. Tıklayınca açılır bir panel gelir; büyütme düğmesi aynı arayüzü pencerede açar.
+
+- **KDE Plasma 6:** Uygulama panelde gerçek bir **Plasma bileşeni** olarak durur, sistemin kendi açılır menüleri gibi. Sol tık paneli açar, orta tık yeniler. Sağ tık menüsünde *Pencerede aç*, *Şimdi yenile* ve *Veri klasörü* bulunur. Verileri arka plandaki servis hazırlar. Bileşen servisi D-Bus üzerinden kendisi başlatır, ayrı bir oturum açılışı girişi gerekmez.
+- **Diğer masaüstleri, macOS, Windows:** Sistem tepsisi ikonu. Tıklayınca ikonun yanında aynı panel açılır.
+
+**Kaynak kullanımı (Plasma, ölçülen):** Arka plandaki servis yalnızca Qt Core ve D-Bus yükler, hiçbir grafik kütüphanesi açmaz: yaklaşık 72 MB bellek ve 2 iş parçacığıdır. Beş yenileme toplam 0,2 saniyeden az CPU tutar. Yenileme işi (kayıt tarama, ağ okumaları) düşük öncelikli iş parçacıklarında çalışır ve o anda yaptığınız işe yol verir. Pencere ayrı bir süreçtir (yazılımla çizilir, yaklaşık 140 MB) ve kapatınca tamamen kapanır. Claude ve Codex kullanım servisleri istek sınırlarını yayımlamıyor, ve aynı oturumu CLI'lar da kullanıyor. Bu yüzden her kaynağın ne sıklıkla sorulabileceği **öğrenilir**. İstek sınırı (HTTP 429) gelince aralık iki katına çıkar; servis `Retry-After` ile bir süre bildirirse o süreye uyulur. Art arda gelen sakin yanıtlar aralığı yavaşça kısaltır, ama sizin seçtiğiniz yenileme süresinin altına inmez. Öğrenilen aralık `pacing.json` dosyasında saklanır. Beklemedeki bir kaynak hata olarak gösterilmez: son değerleri ve kartın altında "sonraki kontrol" saati görünür. Sunucu hatasında (5xx) kaynak katlanan sürelerle dinlendirilir. Komut satırı aracı gerektiren kaynaklar (OpenCode, CodexBar) her yenilemede süreç başlatmaz; yanıtları 5–15 dakika saklanır.
+
+| Panel: limitler | Pencere: tokenlar | Panel: OmniRoute trafiği |
+|---|---|---|
+| ![Limitler](docs/panel-limits.png) | ![Tokenlar](docs/window-tokens.png) | ![OmniRoute](docs/panel-omniroute.png) |
+
+*(Görüntüler `--demo` modundan alınmıştır; gerçek hesap içermez.)*
+
+## Neler gösterir
+
+**Limitler**
+- Claude: 5 saatlik oturum, haftalık ve model özelinde haftalık pencereler (ör. Fable). Ayrıca haftalık kullanımın kaynağı (Claude Code, sohbet, Cowork), varsa ek kullanım kredisi.
+- Codex: 5 saatlik ve haftalık pencereler, ek limitler ve kod incelemesi limiti, kredi bakiyesi, limit sıfırlama hakları.
+- OmniRoute: OmniRoute'a bağlı **tüm** hesapların kotaları (Claude, Codex, Gemini, Kimi…). Hız ölçümleri ve dinlendirilen hesaplar da gösterilir.
+- Her pencerede bir **hız çizgisi** bulunur: kullanım eşit dağılsaydı şu an nerede olacağını gösterir. Bu hızla pencere sıfırlanmadan dolacaksa uygulama ne zaman dolacağını yazar.
+- Bildirimler: bir pencere %80 ve %95'e ulaştığında ve bu hızla sıfırlanmadan önce dolacağı anlaşıldığında.
+- API anahtarları ve diğer araçların oturumları: aylık kotalar, kredi ve para bakiyeleri, harcamalar. Aylık kotalar ve bakiyeler panel sayısına girmez.
+- Limitler sağlayıcıya ve kaynağa göre (yerel, yönlendirici, API) süzülebilir.
+
+**Tokenlar** (yerel CLI kayıtlarından)
+- Bugün, son 7/30/90 gün, bu ay, son 1 yıl veya tüm kayıtlar; ajan (Claude, Codex ve [diğerleri](#desteklenen-kaynaklar)) ve yol (doğrudan / OmniRoute gibi bir yönlendirici) filtresi.
+- Toplam token ve **API fiyatlarıyla karşılığı**. Bu tutar önbellek okuma/yazma dahil, LiteLLM liste fiyatlarıyla hesaplanır; fatura değildir.
+- Saatlik, günlük, haftalık veya aylık yığılmış grafik; önbellek isabeti, günlük ortalama, en yoğun gün, alt ajan payı.
+- Model, proje, gün × saat ısı haritası ve token türü (girdi, çıktı, önbellek, reasoning) dökümleri.
+- Geçmiş bu cihazda SQLite'ta tutulur. Claude Code eski kayıtlarını silse de (varsayılan 30 gün) sayılar kaybolmaz.
+- Fiyatı bilinmeyen bir model (ör. OmniRoute combo'su `codex`) toplama dahil edilir ama fiyatlanmaz. Uygulama bunu açıkça yazar; **Model eşle** ile gerçek modele bağlanabilir. OmniRoute bağlıysa eşleme, OmniRoute'un çağrı kayıtlarından otomatik yapılır.
+
+**Yönlendirici trafiği** (her yönlendirici için ayrı bir görünüm): ör. OmniRoute'un kendi kaydettiği tüm trafik, maliyet, başarı oranı, gecikme, yedek geçişler, model ve hesap dağılımı. OmniRoute üzerinden çalışan CLI oturumları yerel kayıtlarda da göründüğü için bu iki görünüm **asla toplanmaz**.
+
+## Kurulum
+
+Gereken: Python 3.10 veya yenisi. Qt (PySide6) sistemde yoksa kurulum betiği indirir (~100 MB, bir kez).
+
+**Linux ve macOS**
+
+```sh
+git clone <bu-depo> ai-usage && cd ai-usage     # ya da klasörü kopyalayın
+./install.sh                  # kurar, menüye ekler; Plasma'da bileşeni panele ekler, diğerlerinde tepside başlatır
+./install.sh --no-autostart   # oturum açılışı girişi olmadan
+./install.sh --no-plasma      # Plasma'da bile bileşen yerine tepsi ikonu
+./install.sh --uninstall      # kaldırır (bileşen dahil); geçmiş ve ayarlar korunur
+```
+
+**Windows** (PowerShell)
+
+```powershell
+powershell -ExecutionPolicy Bypass -File install.ps1              # kurar, Başlat menüsü + oturum açılışı
+powershell -ExecutionPolicy Bypass -File install.ps1 -Uninstall
+```
+
+Uygulama `~/.local/share/ai-usage-app` (macOS: `~/Library/Application Support/ai-usage-app`, Windows: `%LOCALAPPDATA%\ai-usage-app`) altında kendi sanal ortamına kurulur ve sistem Python'unu değiştirmez. Sistemde Qt Quick içeren bir PySide6 varsa (ör. dağıtım paketi) yeniden indirilmez. Sistem Qt'u sorunluysa `AI_USAGE_PIP_QT=1 ./install.sh` ile pip kopyası kullanılır.
+
+Kurmadan denemek için proje klasöründe `python3 -m ai_usage --demo` çalıştırın: örnek veriyle açılır, gerçek hesap veya kayıt okunmaz.
+
+Plasma'da bileşen, sistem tepsisinin hemen soluna bir kez eklenir; sonra panelde istediğiniz yere taşıyabilirsiniz. Bileşen güncellenince Plasma eski arayüzü belleğinde tutar. Yeni görünüm için `systemctl --user restart plasma-plasmashell` çalıştırın ya da oturumu kapatıp açın.
+
+**Platform durumu:** Linux'ta KDE Plasma 6.8 Wayland oturumunda test edildi: bileşen, D-Bus servisi ve yerel Wayland penceresi. Wayland'de bileşen olmadan çalışan tepsi paneli, ikonun yanında açılabilmek için XWayland kullanır ve yazılımla çizilir. XWayland'de GPU ile çizilen Qt Quick bazı sürücülerde (ör. NVIDIA) siyah çıkıyor. macOS ve Windows kod yolları (Keychain, LaunchAgent, kayıt defteri ve Başlat menüsü) yazıldı ancak bu sürümde o sistemlerde denenmedi. GNOME'da tepsi ikonu için AppIndicator eklentisi gerekir. Linux'ta tepsi panelinin tam olarak ikonun yanında açılması için isteğe bağlı `PyGObject` kullanılır; dağıtımların çoğunda zaten kuruludur.
+
+## Kaynakları bağlama
+
+Varsayılan olarak Claude, Codex ve token taraması açıktır. Hiçbiri giriş yapmaz, oturum yenilemez veya dosya yazmaz.
+
+Ayarlar dört sayfadır; her ayar, etkisini gösterdiği yerin sayfasındadır:
+
+| Sayfa | İçinde |
+|---|---|
+| **Genel** | tema ve dil, panel simgesi, yenileme aralığı ve bildirimler, otomatik başlatma |
+| **Hesaplar** | Limitler sekmesindeki kartlar: Claude Code ve Codex (profil klasörleriyle), API anahtarları, diğer araçların oturumları |
+| **Tokenlar** | Tokenlar sekmesindeki sayılar: token taraması, diğer ajanların kayıtları, model eşlemeleri |
+| **Yönlendiriciler** | iki sekmeyi de besleyen OmniRoute ve diğer yönlendiriciler |
+
+Hesaplar ve Tokenlar sayfalarında, bu bilgisayarda bulunmayan araçlar ve ajanlar tek satırlık katlanmış bir listede durur; tıklayınca açılır. Açık bırakılmış bir oturum okuyucusu bulunamasa da listede ayrı satır olarak kalır.
+
+- **Claude Code:** `claude` ile giriş yapmış olmanız yeterli. Kayıtlı oturum (`~/.claude/.credentials.json`; macOS'ta Anahtar Zinciri) **salt okunur** kullanılır ve `api.anthropic.com/api/oauth/usage` sorgulanır. Oturum süresi dolduysa uygulama yenilemez, son bilinen değerleri “eski” olarak gösterir. `claude`'u bir kez açmak oturumu yeniler.
+- **Codex:** `codex login` (ChatGPT ile) yeterli. `~/.codex/auth.json` salt okunur kullanılır ve `chatgpt.com/backend-api/wham/usage` sorgulanır. Oturum süresi dolmuşsa uygulama Codex'in kendisine (`codex app-server`) sorar.
+- **Birden çok hesap:** Ayarlar → Hesaplar → Claude Code / Codex kartındaki **Profil klasörleri** bölümünden ek `CLAUDE_CONFIG_DIR` / `CODEX_HOME` klasörleri ekleyin. Her profil ayrı bir hesap kartı olur.
+- **OmniRoute:** Ayarlar → Yönlendiriciler → OmniRoute kartına sunucu adresini (yerelde `http://localhost:20128`) ve **read** yetkili bir erişim anahtarı girin:
+
+  ```sh
+  omniroute tokens create --name ai-usage --scope read
+  ```
+
+  Anahtar yalnızca veri klasöründeki `secrets.json` dosyasında (izinler 0600) saklanır. İsterseniz `AI_USAGE_OMNI_TOKEN` ortam değişkeniyle de verilebilir. Uygulama yalnızca okuma (GET) istekleri gönderir: `/api/providers`, `/api/usage/provider-limits`, `/api/usage/analytics`, `/api/usage/call-logs`, `/api/cli/whoami`. Kota yenilemesini tetiklemez, böylece sağlayıcılara ek istek gitmez. Uzak sunucularda HTTPS gerekir. Bağlantıyı **Bağlantıyı test et** ile denetleyebilirsiniz.
+- **Diğer yönlendiriciler** (Ayarlar → Yönlendiriciler → Diğer yönlendiriciler): LiteLLM, New API, One API, CLIProxyAPI ve Bifrost. **Yönlendirici ekle** ile tür, adres ve anahtar girilir; **Bağlantıyı test et** bir kez dener. Yalnızca GET istekleri gönderilir. Yönlendiricinin reddettiği bir anahtar, yeni anahtar girilene ya da elle test edilene kadar **bir daha gönderilmez**. Bunun nedeni CLIProxyAPI'nin beş yanlış denemede adresi 30 dakika engellemesidir.
+- **API anahtarları** (Ayarlar → Hesaplar → API anahtarları): **Anahtar ekle** ile sağlayıcıyı seçip anahtarı yapıştırın; gerekiyorsa bölge veya takım kimliği de girilir. Bakiye ve kota sağlayıcının kendi adresinden en fazla 5 dakikada bir okunur. İstek sınırına takılan anahtar, Claude/Codex'teki gibi öğrenilen aralıkla dinlendirilir.
+- **Diğer araçların oturumları** (Ayarlar → Hesaplar → Diğer araçların oturumları): Cursor, Copilot, JetBrains AI, Kiro, Grok CLI, Kimi Code CLI, Codebuff CLI ve Gemini CLI. Her biri başka bir programın kayıtlı oturumunu kullandığı için **tek tek açılır, hepsi varsayılan olarak kapalıdır**. Bu bilgisayarda bulunmayan bir araç açılamaz.
+- **Diğer ajanların token kayıtları** (Ayarlar → Tokenlar → Token kayıtları): bulunan her ajan varsayılan olarak taranır, tek tek kapatılabilir. Yalnızca token sayıları okunur.
+- **Gemini CLI ve OpenCode hesap etiketleri** (Ayarlar → Hesaplar → Diğer araçların oturumları, isteğe bağlı): yalnızca kayıtlı hesap etiketlerini listeler; kota kanıtı değildir.
+- **Gelişmiş (yalnızca `settings.json`):** CodexBar panosu (`"codexbar": true` ya da `"snapshot": "/yol/dashboard.json"`). Desteklenmeyen bir sağlayıcının CodexBar'da görünen limitleri bu yolla gösterilebilir.
+
+## Desteklenen kaynaklar
+
+Her kaynak üç düzeyden birindedir. "Hepsi" diye bir iddia yoktur: bir kaynağın gerçek veriyle denenmesi, bu bilgisayarda o aracın kurulu ve kullanılıyor olmasını gerektirir.
+
+**1. Bu bilgisayarda gerçek veriyle doğrulandı**
+
+| Kaynak | Ne gösterir |
+|---|---|
+| Claude Code | 5 saatlik ve haftalık limitler, model limitleri, token kayıtları |
+| Codex (ChatGPT) | 5 saatlik ve haftalık limitler, krediler, token kayıtları |
+| OmniRoute | Bağlı tüm hesapların kotaları (Claude, Codex, Gemini, Kimi, Antigravity…), trafik, combo eşlemeleri |
+| Pi | Token kayıtları (`~/.pi/agent/sessions`) |
+
+**2. Kaynak kodundan yazıldı, örnek verilerle test edildi, burada denenmedi**
+
+Biçimler aracın kaynak kodundan (ya da CodexBar, tokscale, ccusage gibi açık kaynak okuyuculardan) satır satır doğrulandı ve her biri sahte verilerle test edilir. Gerçek bir hesapla denenmediği için ayarlarda "burada denenmedi" etiketiyle görünür.
+
+| Tür | Kaynaklar |
+|---|---|
+| Token kayıtları | Gemini CLI, Qwen Code, Kimi CLI, Copilot CLI, OpenCode, Kilo CLI, Goose, Cline, Roo Code, Kilo Code (VS Code), Codebuff/Freebuff, Factory Droid, Amp (eski yerel konuşmalar) |
+| API anahtarı | Z.ai, Kimi Code, MiniMax (Coding Plan), Moonshot, DeepSeek, OpenRouter, Ollama, Factory, Warp, Codebuff, Amp, xAI, Vercel AI Gateway |
+| Yerel oturum | Cursor, GitHub Copilot, JetBrains AI Assistant, Kiro, Grok CLI, Kimi Code CLI, Codebuff CLI, Gemini CLI (Google bireysel hesaplar için Haziran 2026'da kapattı; çoğunlukla Workspace) |
+| Yönlendirici | LiteLLM (trafik + anahtar bütçesi), New API (trafik + bakiye), One API (son 7 gün + bakiye), CLIProxyAPI (yalnızca hesap limitleri), Bifrost (yalnızca trafik) |
+
+**3. Genel yol**
+
+- Her ajanın token kaydında hangi yönlendiriciden geçtiği (`route`) ayrı tutulur. Listede olmayan bir yönlendiricinin trafiği de böylece yerel kayıtlarda süzülebilir.
+- Fiyatı bilinmeyen model adları **Model eşlemeleri** ile gerçek modele bağlanır.
+- Listede olmayan sağlayıcıların limitleri CodexBar panosu üzerinden gösterilebilir.
+
+**Desteklenmeyenler ve nedeni:** Crush (yalnızca maliyet tutar, token sayılarının üzerine yazar), 9router (oturum çerezi ister; tek kota yolu kotayı yeniler ve yazar), claude-code-router (yazma işlemleri de içeren tek bir POST arayüzü), Helicone (sorgu arayüzü yalnızca POST), Portkey açık kaynak ve free-claude-code (kullanım arayüzü yok), Vertex AI (her okumada oturumu yenilemek gerekir; uygulama oturum yenilemez), Groq (standart anahtarla kota bilgisi yok), Antigravity (yalnızca çalışan uygulamanın yerel sürecinden okunabiliyor; OmniRoute'a bağlıysa orada görünür), Perplexity, Mistral ve Augment (yalnızca tarayıcı çereziyle).
+
+## Komut satırı
+
+```sh
+ai-usage-cli status                 # limitler ve son 30 günün token özeti
+ai-usage-cli status --period 7d --json   # betikler ve durum çubukları için
+ai-usage-cli doctor                 # her kaynağı tek tek denetler, neyin neden çalışmadığını yazar
+ai-usage-cli install | uninstall    # menü ve oturum açılışı girişleri
+ai-usage --service                  # arayüzsüz servis (Plasma bileşeni bunu D-Bus ile kendisi başlatır)
+```
+
+## Sayılar nasıl hesaplanır
+
+- **Panel / tepsi sayısı:** Ayarlara göre ya *en kısıtlı pencere* (varsayılan) ya da *hesap ortalaması* gösterilir. Yalnızca genel 5 saatlik ve haftalık pencereler sayılır; model özelindeki pencereler ayrı gösterilir. Eski veya süresi geçmiş ölçümler sayıya katılmaz; “İkona kat” anahtarıyla hesap hariç tutulabilir. Halkasız `–` güncel ölçüm olmadığını gösterir.
+- **Token sayımı:** Claude Code'da bir yanıt birden çok satıra yazılır; aynı yanıt (mesaj kimliği + istek kimliği) bir kez sayılır. Codex sayaçları birikimlidir; aradaki fark alınır, devam ettirilen oturumlar ikinci kez sayılmaz. Mesaj içerikleri okunmaz ve saklanmaz.
+- **Maliyet:** model fiyatı × (girdi, çıktı, önbellek okuma, 5 dk ve 1 saatlik önbellek yazma). Fiyatlar günde bir LiteLLM'in herkese açık listesinden güncellenir; çevrimdışıyken yerleşik liste kullanılır. Uzun bağlam ek ücretleri uygulanmaz.
+
+## Gizlilik
+
+Tüm veriler cihazda kalır: Linux'ta `~/.local/share/ai-usage`, macOS'ta `~/Library/Application Support/ai-usage`, Windows'ta `%LOCALAPPDATA%\ai-usage` (`AI_USAGE_HOME` ile değiştirilebilir). Telemetri yoktur. Ağ istekleri yalnızca şunlara gider: Anthropic ve OpenAI kullanım uç noktaları, kendi yönlendirici sunucularınız, fiyat listesi için `raw.githubusercontent.com` ve sizin açtığınız kaynakların kendi adresleri.
+
+Girdiğiniz anahtarlar yalnızca `secrets.json` dosyasında (izinler 0600) durur, arayüze ve `settings.json` dosyasına yazılmaz. Her anahtar yalnızca kendi sağlayıcısının sabit adresine HTTPS ile gönderilir; yönlendirmeler izlenmez. Başka bir programın kayıtlı oturumunu kullanan kaynaklar **salt okunur** çalışır: oturumu yenilemez, dosyaya yazmaz, veritabanını kopyalamaz ya da kilitlemez. Süresi dolmuş bir oturum gönderilmez. Her biri ayarlarda ayrı bir anahtarla açılır:
+
+| Kaynak | Okunan dosya | İstek gittiği adres |
+|---|---|---|
+| Cursor | `~/.config/Cursor/User/globalStorage/state.vscdb` (tek anahtar sorgusu) veya `~/.config/cursor/auth.json` | `cursor.com` |
+| GitHub Copilot | `~/.config/github-copilot/hosts.json` / `apps.json` | `api.github.com` |
+| JetBrains AI | `~/.config/JetBrains/<IDE>/options/AIAssistantQuotaManager2.xml`, `idea.log` sonu | ağa çıkmaz |
+| Kiro | `~/.local/share/kiro-cli/data.sqlite3` | `codewhisperer.us-east-1.amazonaws.com`, `q.eu-central-1.amazonaws.com` |
+| Grok CLI | `~/.grok/auth.json` | `cli-chat-proxy.grok.com` |
+| Kimi Code CLI | `~/.kimi-code/credentials/kimi-code.json` | `api.kimi.com` |
+| Codebuff CLI | `~/.config/manicode/credentials.json` | `www.codebuff.com` |
+| Gemini CLI | `~/.gemini/oauth_creds.json` | `cloudcode-pa.googleapis.com` |
+
+Başka programların veritabanları (OpenCode, Goose, Kilo, Cursor, Kiro) değişmeyecek biçimde açılır. Program kapalıysa veritabanı yanında `-wal`/`-shm` dosyası oluşmaz; açıksa onun dosyalarına okuma işareti yazılmaz.
+
+## Geliştirme
+
+```sh
+python3 -m ai_usage --demo              # örnek veri
+python3 -m unittest discover -s tests   # testler (Qt arayüz testi dahil, ekransız)
+```
+
+Tasarım dili ve hareket kuralları [`DESIGN.md`](DESIGN.md) dosyasındadır (awesome-design-md içindeki Raycast tasarımından türetildi). Arayüz `ai_usage/qml/`, veri katmanı `ai_usage/service.py`, `scanner.py`, `limits.py`, `pricing.py`, `omni.py` dosyalarındadır. Yeni kaynaklar eklenti biçimindedir; her biri tek bir dosyadır ve kurallar paketin açıklamasında yazar: ajan kayıtları `ai_usage/logs/`, API anahtarı ve yerel oturum okuyucuları `ai_usage/quota/`, yönlendiriciler `ai_usage/routers/`. Araştırma notları ve kaynak satır atıfları `docs/research/` klasöründedir. Plasma bileşeni `plasmoid/` klasöründedir. Kurulumda ortak QML dosyaları bileşenin içine kopyalanır. Bileşen servisle `io.aiusage.Daemon` adı üzerinden konuşur (`ai_usage/bus.py`). `Core(rev)` durum belgesini yalnızca değiştiyse ve arayüz metinleri olmadan döndürür. Metinler dil başına bir kez `Strings(dil)` ile alınır. `Call(ad, argümanlar)` yalnızca izin verilen arayüz eylemlerini çalıştırır. `State(rev)` metinleri belgenin içinde gönderir ve 1.1'den önceki bileşenler için korunur.
+
+Süreçler: `ai_usage/daemon.py` arayüzsüz servistir (QCoreApplication; `--service`, ya da Plasma bileşeni kuruluyken menüden açılış). `ai_usage/backend.py` veri tarafıdır: yenileme, bildirim ve durum belgesi. `ai_usage/remote.py` pencere istemcisidir (`--client`): her şeyi servisten D-Bus ile okur ve kapanınca biter. `ai_usage/gui.py` Plasma dışındaki tam uygulamadır: tepsi, panel ve pencere tek süreçtedir; bir dakika gizli kalan panel ve pencere serbest bırakılır.
+
+Bileşeni Plasma'yı yeniden başlatmadan denemek için: `plasmawindowed io.aiusage.plasmoid`.
