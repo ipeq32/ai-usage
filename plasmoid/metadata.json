@@ -6,7 +6,7 @@
         "Description[tr]": "Claude Code, Codex ve OmniRoute için abonelik limitleri ve token kullanımı",
         "Icon": "view-statistics",
         "Id": "io.aiusage.plasmoid",
-        "License": "PolyForm-Noncommercial-1.0.0",
+        "License": "MIT with Commons Clause",
         "Name": "AI Usage",
         "Version": "1.4"
     },

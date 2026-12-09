@@ -177,6 +177,6 @@ Bileşeni Plasma'yı yeniden başlatmadan denemek için: `plasmawindowed io.aius
 
 ## Lisans
 
-AI Usage [PolyForm Noncommercial 1.0.0](LICENSE.md) lisanslıdır. Kişisel ve ticari olmayan her kullanım serbesttir: indirip kullanabilir, kodu inceleyip değiştirebilir, ticari olmayan amaçla paylaşabilirsin. Ticari kullanım (satmak, ücretli bir ürün ya da hizmetin parçası yapmak, bir şirkette iş için kullanmak) lisansın kapsamında değildir; bunun için önce izin iste. Paylaşılan her kopyada lisans metni ve `Required Notice` satırı korunmalıdır.
+AI Usage, [Commons Clause koşuluyla MIT](LICENSE.md) lisanslıdır. İş dahil her amaçla ücretsiz kullanabilir, kodu inceleyip değiştirebilir ve paylaşabilirsin. Yasak olan tek şey satmak: AI Usage'ı ya da değerini tamamen veya büyük ölçüde ondan alan bir ürünü veya hizmeti (barındırma, kurulum ya da destek hizmeti dahil) para karşılığı sunmak. Paylaşılan her kopyada lisans metni ve telif satırı korunmalıdır.
 
 Kullanılan açık kaynak kütüphaneler (Qt for Python ve diğerleri) kendi lisanslarıyla gelir.

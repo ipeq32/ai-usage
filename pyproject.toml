@@ -8,7 +8,7 @@ version = "1.2.1"
 description = "Claude Code, Codex ve OmniRoute için abonelik limitleri ve token kullanımı: sistem tepsisi uygulaması"
 readme = "README.md"
 requires-python = ">=3.10"
-license = { text = "PolyForm-Noncommercial-1.0.0" }
+license = { text = "MIT with Commons Clause" }
 authors = [{ name = "Tunahan İPEK" }]
 # PySide6-Essentials has Qt Widgets, Qt Quick and Quick Controls. An existing full PySide6
 # (for example a distribution package) works as well: install.sh then installs with --no-deps.
