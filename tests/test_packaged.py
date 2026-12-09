@@ -83,3 +83,29 @@ class PackagedTest(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class RedirectedOutputTest(unittest.TestCase):
+    """Windows gives redirected output its ANSI code page (cp1252 on the build machine), which
+    cannot write the Turkish help text: the command line switches such a stream to UTF-8."""
+
+    def test_help_into_a_cp1252_pipe(self):
+        import io
+
+        from ai_usage.__main__ import main
+        raw = io.BytesIO()
+        pipe = io.TextIOWrapper(raw, encoding='cp1252')
+        with patch.object(sys, 'stdout', pipe), self.assertRaises(SystemExit) as done:
+            main(['--help'])
+        pipe.flush()
+        self.assertEqual(done.exception.code, 0)
+        self.assertIn('kullanımı', raw.getvalue().decode('utf-8'))
+
+    def test_utf8_streams_are_left_alone(self):
+        import io
+
+        from ai_usage.__main__ import utf8_output
+        pipe = io.TextIOWrapper(io.BytesIO(), encoding='utf-8', errors='strict')
+        with patch.object(sys, 'stdout', pipe):
+            utf8_output()
+        self.assertEqual((pipe.encoding, pipe.errors), ('utf-8', 'strict'))

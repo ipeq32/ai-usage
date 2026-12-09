@@ -138,7 +138,20 @@ def doctor_read(provider, read):
     return f'tamam ({len(report.accounts)} hesap, {windows} pencere, {balances} bakiye)'
 
 
+def utf8_output():
+    """Windows writes redirected output (a pipe, a file) in its ANSI code page, e.g. cp1252, which
+    has no ı, ş or ğ: printing the first Turkish word would end the program. Write UTF-8 there."""
+    for stream in (sys.stdout, sys.stderr):
+        encoding = (getattr(stream, 'encoding', '') or '').lower().replace('-', '').replace('_', '')
+        if stream is not None and hasattr(stream, 'reconfigure') and encoding != 'utf8':
+            try:
+                stream.reconfigure(encoding='utf-8', errors='replace')
+            except (OSError, ValueError):
+                pass
+
+
 def main(argv=None):
+    utf8_output()
     parser = argparse.ArgumentParser(prog='ai-usage', description='AI abonelik limitleri ve token kullanımı')
     parser.add_argument('--demo', action='store_true', help='örnek veriyle aç (gerçek hesap ve kayıt okunmaz)')
     parser.add_argument('--tray', action='store_true', help='yalnızca tepside başlat')
