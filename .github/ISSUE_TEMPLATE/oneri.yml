@@ -1,0 +1,15 @@
+name: Fikir öner / Suggest an idea
+description: AI Usage için bir özellik ya da değişiklik öner. / Suggest a feature or a change for AI Usage.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: fikir
+    attributes:
+      label: Fikrin ne? / What's your idea?
+      description: Ne olsun istiyorsun, hangi durumda işine yarar? / What should happen, and when would it help you?
+    validations:
+      required: true
+  - type: textarea
+    id: simdi
+    attributes:
+      label: Şimdi nasıl idare ediyorsun? / How do you manage today?

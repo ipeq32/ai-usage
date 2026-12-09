@@ -1,0 +1,37 @@
+name: Hata bildir / Bug report
+description: AI Usage beklediğin gibi çalışmıyor. / AI Usage doesn't work as expected.
+labels: [bug]
+body:
+  - type: textarea
+    id: ne-oldu
+    attributes:
+      label: Ne oldu? / What happened?
+      description: Ne yaptın, ne bekliyordun, ne oldu? / What did you do, what did you expect, what happened?
+    validations:
+      required: true
+  - type: input
+    id: surum
+    attributes:
+      label: Sürüm / Version
+      placeholder: "0.1.0"
+  - type: dropdown
+    id: sistem
+    attributes:
+      label: Sistem / System
+      options:
+        - Linux (KDE Plasma)
+        - Linux (başka masaüstü / other desktop)
+        - macOS
+        - Windows
+    validations:
+      required: true
+  - type: input
+    id: ayrinti
+    attributes:
+      label: Sistem ayrıntısı / System details
+      placeholder: "ör. Fedora 41, KDE Plasma 6 Wayland · Python 3.12"
+  - type: textarea
+    id: kayit
+    attributes:
+      label: Kayıt ya da ekran görüntüsü / Log or screenshot
+      description: Varsa ekle. Anahtar, token, e-posta ya da başka kişisel bilgi içermediğinden emin ol. / Add one if you have it. Make sure it holds no keys, tokens, email addresses or other personal data.
