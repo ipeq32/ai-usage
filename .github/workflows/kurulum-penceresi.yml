@@ -35,10 +35,11 @@ jobs:
         run: |
           $out = Join-Path $env:RUNNER_TEMP 'probe.txt'
           $pyw = Join-Path (Split-Path (Get-Command python).Source) 'pythonw.exe'
-          $p = Start-Process -FilePath $pyw -ArgumentList 'packaging/probe_terminal.py', "`"$out`"" -Wait -PassThru
-          "started: exit $($p.ExitCode), opened: $(Get-Content "$env:RUNNER_TEMP\probe.opened" -ErrorAction SilentlyContinue)"
+          $p = Start-Process -FilePath $pyw -ArgumentList 'packaging/probe_terminal.py', "`"$out`"" -PassThru
+          # no -Wait: it would also wait for the window the probe opens, which stays open 40 s
           for ($i = 0; $i -lt 40 -and -not (Test-Path $out); $i++) { Start-Sleep 1 }
           Start-Sleep 3
+          "opened: $(Get-Content "$env:RUNNER_TEMP\probe.opened" -ErrorAction SilentlyContinue)"
           # the window, found by the title the probe gave it, brought forward for the screenshot
           Add-Type -Name U -Namespace P -MemberDefinition '[DllImport("user32.dll")] public static extern bool SetForegroundWindow(System.IntPtr h); [DllImport("user32.dll")] public static extern bool ShowWindow(System.IntPtr h, int n);'
           $w = @(Get-Process | Where-Object { $_.MainWindowTitle -like '*probe*' })
@@ -53,8 +54,9 @@ jobs:
           $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
           [System.Drawing.Graphics]::FromImage($bmp).CopyFromScreen($b.Left, $b.Top, 0, 0, $bmp.Size)
           $bmp.Save("$PWD\probe-windows.png")
+          'probe log:'; Get-Content "$out.log" -ErrorAction SilentlyContinue
           Get-Content $out
-          if (-not ((Get-Content $out -Raw) -match 'in=False out=False')) { exit 1 }
+          if (-not ((Get-Content $out -Raw) -match 'in=False out=False .*visible=True') -or $w.Count -eq 0) { exit 1 }
 
       - name: macOS (Terminal)
         if: runner.os == 'macOS'
