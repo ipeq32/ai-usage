@@ -171,7 +171,9 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: smoke-${{ matrix.key }}
-          path: smoke-*.json
+          path: |
+            smoke-*.json
+            smoke-*.png
 
   # The .deb and .rpm on clean systems: the package manager must bring every library Qt needs.
   linux-verify:

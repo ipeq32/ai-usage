@@ -334,13 +334,16 @@ class App(QObject):
             QTimer.singleShot(1000, give_back_memory)
 
 
-def smoke_report(app, main, messages):
+def smoke_report(app, main, messages, shot=None):
     """What --smoke checks in a built package: the window's QML loaded and drew, nothing in the
-    QML complained, the pluggable sources were all packaged, and menus would start this program."""
+    QML complained, the pluggable sources were all packaged, and menus would start this program.
+    shot: where to save what the window drew (PNG), to look at by eye."""
     from . import __version__, logs, quota, routers
     view = main.window.view if main.window is not None else None
     image = view.grab().toImage() if view is not None else None
     colours = set()
+    if image is not None and not image.isNull() and shot:
+        image.save(str(shot))
     if image is not None and not image.isNull():
         step_x, step_y = max(1, image.width() // 32), max(1, image.height() // 32)
         for y in range(0, image.height(), step_y):
@@ -404,7 +407,7 @@ def run(root, demo=False, mode='window', smoke=None):
         import json
 
         def finish():
-            report = smoke_report(app, main, messages)
+            report = smoke_report(app, main, messages, Path(smoke).with_suffix('.png'))
             Path(smoke).write_text(json.dumps(report, indent=1, ensure_ascii=False), encoding='utf-8')
             app.exit(0 if report['smoke'] == 'ok' else 1)
         # long enough for the entrance motion and the first (sample) refresh to land
