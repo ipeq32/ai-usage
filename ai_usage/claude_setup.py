@@ -120,8 +120,15 @@ def terminal_argv(text, env=None, which=shutil.which):
                 return [program, *TERMINALS[name], 'bash', '-c', text]
         return None
     if os.name == 'nt':
-        return ['powershell.exe', '-NoProfile', '-NoExit', '-ExecutionPolicy', 'Bypass', '-Command', text]
+        return powershell_argv(text)
     return None
+
+
+def powershell_argv(text):
+    """PowerShell in a window of its own; the command travels encoded, so no quoting can change it."""
+    import base64
+    return ['powershell.exe', '-NoProfile', '-NoExit', '-ExecutionPolicy', 'Bypass',
+            '-EncodedCommand', base64.b64encode(text.encode('utf-16-le')).decode('ascii')]
 
 
 def open_terminal():

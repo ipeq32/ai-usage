@@ -95,6 +95,10 @@ class WindowsCommands(unittest.TestCase):
         self.assertEqual(fresh, 'irm https://claude.ai/install.ps1 | iex; & "$env:USERPROFILE\\.local\\bin\\claude.exe"')
         self.assertEqual(ready, "& 'C:\\Users\\o''brien\\.local\\bin\\claude.exe'")
         self.assertEqual(shown, 'irm https://claude.ai/install.ps1 | iex\nclaude')
+        import base64
+        argv = claude_setup.powershell_argv(fresh)
+        self.assertEqual(argv[:2], ['powershell.exe', '-NoProfile'])
+        self.assertEqual(base64.b64decode(argv[-1]).decode('utf-16-le'), fresh)
 
 
 class SetupInTheWindow(unittest.TestCase):
