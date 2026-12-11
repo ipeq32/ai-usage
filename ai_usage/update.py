@@ -287,12 +287,20 @@ def install_windows(setup):
     # says now is what must stay
     tasks = 'startup' if autostart.enabled() else '!startup'
     quote = lambda value: "'" + str(value).replace("'", "''") + "'"
+    setup_log = Path(tempfile.gettempdir()) / 'ai-usage-setup.log'   # Inno Setup's own log
     script = '\n'.join([
         "$ErrorActionPreference = 'SilentlyContinue'",
+        f'$log = {quote(LOG_FILE)}',
+        'function Note($text) { Add-Content -LiteralPath $log -Value ("[helper " + (Get-Date -Format HH:mm:ss) + "] " + $text) }',
+        'Note "waiting for the app to end"',
         f'while (Get-Process -Id {os.getpid()}) {{ Start-Sleep -Milliseconds 300 }}',
-        f"$p = Start-Process -FilePath {quote(setup)} -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/MERGETASKS=\"{tasks}\"' -PassThru",
-        '$p.WaitForExit()',
+        'Note "running the installer"',
+        f"$p = Start-Process -FilePath {quote(setup)} -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "
+        f"'/MERGETASKS=\"{tasks}\"', '/LOG=\"{setup_log}\"' -PassThru",
+        'if ($p) { $p.WaitForExit(); Note ("installer exit code " + $p.ExitCode) } else { Note ("installer did not start: " + $Error[0]) }',
+        'Set-Location -LiteralPath $env:TEMP',
         f"Start-Process -FilePath {quote(exe)} -ArgumentList '--tray'",
+        'Note "app started"',
         f'Remove-Item -LiteralPath {quote(setup.parent)} -Recurse -Force',
     ])
     import base64
@@ -302,10 +310,12 @@ def install_windows(setup):
     # PyInstaller's DLL folder is passed on to children; PowerShell must load its own DLLs
     ctypes.windll.kernel32.SetDllDirectoryW(None)
     try:
-        subprocess.Popen(['powershell.exe', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
-                          '-WindowStyle', 'Hidden', '-EncodedCommand', encoded],
-                         creationflags=flags, env=clean_env(relaunch=True), cwd=str(setup.parent), close_fds=True,
-                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        helper = subprocess.Popen(['powershell.exe', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
+                                   '-WindowStyle', 'Hidden', '-EncodedCommand', encoded],
+                                  creationflags=flags, env=clean_env(relaunch=True), cwd=tempfile.gettempdir(),
+                                  close_fds=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                  stderr=subprocess.DEVNULL)
+        log(f'helper started: powershell pid {helper.pid}')
     finally:
         if getattr(sys, '_MEIPASS', None):
             ctypes.windll.kernel32.SetDllDirectoryW(sys._MEIPASS)
@@ -326,10 +336,22 @@ def install(kind_, file, item):
         raise UpdateError('failed', f'no installer for {kind_}')
 
 
+LOG_FILE = Path(tempfile.gettempdir()) / 'ai-usage-update.log'
+
+
 def log(text):
-    """One line on stderr (the update tests read it; a windowed Windows app has no stderr)."""
+    """One line on stderr and in LOG_FILE (a windowed Windows app has no stderr; the file is
+    where a failed update can be looked into, and where the update tests read)."""
+    line = f'[update {time.strftime("%H:%M:%S")}] {text}'
     if sys.stderr is not None:
         try:
-            print(f'[update {time.strftime("%H:%M:%S")}] {text}', file=sys.stderr, flush=True)
+            print(line, file=sys.stderr, flush=True)
         except (OSError, ValueError):
             pass
+    try:
+        if LOG_FILE.exists() and LOG_FILE.stat().st_size > 200_000:
+            LOG_FILE.unlink()
+        with open(LOG_FILE, 'a', encoding='utf-8') as out:
+            out.write(line + '\n')
+    except OSError:
+        pass

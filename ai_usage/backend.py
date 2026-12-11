@@ -894,7 +894,9 @@ class Backend(QObject):
 
     def set_update(self, **changes):
         self.update_state = {**self.update_state, **changes}
-        update.log(' '.join(f'{k}={v}' for k, v in changes.items() if k != 'percent' or v in (0, 100)))
+        line = ' '.join(f'{k}={v}' for k, v in changes.items() if k != 'percent' or v == 100)
+        if line:
+            update.log(line)
         self.publish()
 
     def start_updates(self):

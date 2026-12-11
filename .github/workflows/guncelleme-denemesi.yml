@@ -7,6 +7,12 @@ name: Güncelleme denemesi
 
 on:
   workflow_dispatch:
+    inputs:
+      only:
+        description: Yalnızca bir sistem
+        type: choice
+        options: [all, linux, windows, mac]
+        default: all
   push:
     branches: ['guncelleme']
 
@@ -19,6 +25,7 @@ env:
 
 jobs:
   linux-build:
+    if: ${{ contains(fromJSON('["all", "linux"]'), inputs.only || 'all') }}
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
@@ -140,6 +147,7 @@ jobs:
           [ "$(dpkg-query -W -f '${Version}' ai-usage)" = 1.4.80 ] && kill -0 $old && grep -q 'status=error error=auth' app.log || { tail -30 app.log; exit 1; }
 
   windows:
+    if: ${{ contains(fromJSON('["all", "windows"]'), inputs.only || 'all') }}
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -187,9 +195,14 @@ jobs:
           $kept = (Get-Content "$data\settings.json" -Raw | ConvertFrom-Json).refresh -eq 300
           $left = @(Get-ChildItem $env:TEMP -Filter 'ai-usage-update-*' -ErrorAction SilentlyContinue).Count
           "after: $version, new process $($new.ProcessId) ($($new.CommandLine)), old gone $oldGone, login item back $loginBack, settings kept $kept, downloads left $left"
+          '--- the app and its helper'; Get-Content "$env:TEMP\ai-usage-update.log" -ErrorAction SilentlyContinue
+          '--- the installer (last lines)'; Get-Content "$env:TEMP\ai-usage-setup.log" -Tail 25 -ErrorAction SilentlyContinue
+          '--- left in the download folder'; Get-ChildItem $env:TEMP -Filter 'ai-usage-update-*' -Recurse -ErrorAction SilentlyContinue | ForEach-Object FullName
+          '--- running'; Get-CimInstance Win32_Process | Where-Object { $_.Name -match 'powershell|ai-usage|AI-Usage|\.tmp$' } | ForEach-Object { "$($_.ProcessId) $($_.Name) $($_.CommandLine)" }
           if ($version -ne 'ai-usage 1.4.81' -or -not $new -or -not $oldGone -or $loginBack -or -not $kept) { exit 1 }
 
   mac:
+    if: ${{ contains(fromJSON('["all", "mac"]'), inputs.only || 'all') }}
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
