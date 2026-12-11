@@ -448,10 +448,12 @@ def catalog():
     """What the settings can offer: router kinds, API-key services, local logins and agents."""
     routers = [{'kind': 'omniroute', 'name': 'OmniRoute', 'port': 20128, 'hint': '', 'admin': False, 'verified': True}]
     routers += [{'kind': r.kind, 'name': r.name, 'port': r.port, 'hint': r.token_hint, 'admin': r.admin,
-                 'verified': r.verified, 'traffic': r.traffic is not None, 'limits': r.limits is not None}
+                 'verified': r.verified, 'traffic': r.traffic is not None, 'limits': r.limits is not None,
+                 'placeholder': (r.extra or {}).get('placeholder', '')}
                 for r in sorted(router_kinds.routers().values(), key=lambda item: item.name.lower())]
     found = quota_sources.providers()
     keys = [{'id': p.id, 'name': p.name, 'hint': p.key_hint, 'verified': p.verified,
+             'admin': bool((p.extra or {}).get('admin')),
              'options': [{'name': o[0], 'choices': list(o[1])} if isinstance(o, tuple) else {'name': o, 'choices': []}
                          for o in p.options]}
             for p in sorted(found.values(), key=lambda item: item.name.lower()) if p.kind == 'key']

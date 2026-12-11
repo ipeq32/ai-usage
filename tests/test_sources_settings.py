@@ -111,6 +111,26 @@ class QuotaJob(unittest.TestCase):
         service.quota_job(provider, {'id': 'flaky'}, '', self.cache, later + service.QUOTA_EVERY, self.pacer, 60)
         self.assertEqual(len(calls), 3)                                # a local login is retried after the floor
 
+    def test_an_app_that_is_closed_keeps_its_last_numbers(self):
+        """Antigravity-style readers only answer while their app runs: 'not_running' shows the
+        last good numbers, marked stale, and the app is asked again after the floor."""
+        answers = [report_with(), LimitError('not_running', '')]
+        calls = []
+
+        def app(options):
+            calls.append(1)
+            answer = answers[min(len(calls), len(answers)) - 1]
+            if isinstance(answer, Exception):
+                raise answer
+            return answer
+        provider = Provider('ide', 'Some IDE', 'local', (), app)
+        now = int(time.time())
+        service.quota_job(provider, {'id': 'ide'}, '', self.cache, now, self.pacer, 60)
+        later = now + service.QUOTA_EVERY + 1
+        closed = service.quota_job(provider, {'id': 'ide'}, '', self.cache, later, self.pacer, 60).accounts[0]
+        self.assertEqual((closed.error, closed.stale, closed.windows[0].remaining), ('not_running', True, 40.0))
+        self.assertEqual(closed.next_check, later + service.QUOTA_EVERY)
+
     def test_collect_limits_reads_keys_local_logins_and_router_limits(self):
         key_reader = Provider('fake', 'Fake', 'key', ('api.example.com',), lambda secret, options: report_with())
         local_reader = Provider('loc', 'Local tool', 'local', (), lambda options: report_with('me@example.com', 70.0),

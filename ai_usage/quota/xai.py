@@ -56,4 +56,5 @@ PROVIDER = Provider(
     key_hint='Create a Management API key in the xAI Console under Settings, Management Keys; inference keys do not work.',
     verified=False,
     notes='Prepaid credit balance and the current postpaid invoice preview, in USD; needs the team id. '
-          'No quota windows.')
+          'No quota windows.',
+    extra={'admin': True})

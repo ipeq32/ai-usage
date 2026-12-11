@@ -124,6 +124,38 @@ class SettingsPages(unittest.TestCase):
         self.spin(0.2)
         self.assertIs(self.backend.cfg['codex'], False)
 
+    def test_a_hosted_address_never_follows_the_key_to_another_kind(self):
+        """Picking Helicone fills its fixed address; picking LiteLLM next must not keep it, or the
+        LiteLLM key would go to Helicone. An address the user typed is never replaced."""
+        from PySide6.QtCore import Q_ARG, QMetaObject
+        self.backend.catalog['routers'] = [
+            {'kind': 'omniroute', 'name': 'OmniRoute', 'port': 20128, 'verified': True},
+            {'kind': 'helicone', 'name': 'Helicone', 'port': 443, 'verified': False,
+             'placeholder': 'https://api.helicone.ai'},
+            {'kind': 'litellm', 'name': 'LiteLLM', 'port': 4000, 'verified': False, 'placeholder': ''}]
+        self.backend.publish()
+        self.settings.setProperty('page', 'routers')
+        self.spin(0.1)
+        card = next(item for item in items(self.settings) if item.objectName() == 'routersCard')
+        card.setProperty('adding', True)
+        self.spin(0.1)
+        choice = next(item for item in items(card) if item.objectName() == 'routerKindChoice')
+        url = next(item for item in items(card) if item.objectName() == 'routerUrl')
+        select = next(item for item in items(choice) if item.property('valueRole') == 'key')
+        kinds = [entry['key'] for entry in select.property('model')]
+
+        def pick(kind):
+            QMetaObject.invokeMethod(select, 'activated', Q_ARG(int, kinds.index(kind)))
+            self.spin(0.1)
+
+        pick('helicone')
+        self.assertEqual(url.property('text'), 'https://api.helicone.ai')
+        pick('litellm')
+        self.assertEqual(url.property('text'), '')
+        url.setProperty('text', 'https://llm.example.org')
+        pick('helicone')
+        self.assertEqual(url.property('text'), 'https://llm.example.org')
+
     def test_no_qml_errors(self):
         self.assertEqual([error.toString() for error in self.view.errors()], [])
 

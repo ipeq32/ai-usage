@@ -8,7 +8,7 @@
         "Id": "io.aiusage.plasmoid",
         "License": "MIT with Commons Clause",
         "Name": "AI Usage",
-        "Version": "1.4"
+        "Version": "1.5"
     },
     "KPackageStructure": "Plasma/Applet",
     "X-Plasma-API-Minimum-Version": "6.0",

@@ -122,14 +122,14 @@ Her kaynak üç düzeyden birindedir. "Hepsi" diye bir iddia yoktur: bir kaynağ
 
 **2. Kaynak kodundan yazıldı, örnek verilerle test edildi, burada denenmedi**
 
-Biçimler aracın kaynak kodundan (ya da CodexBar, tokscale, ccusage gibi açık kaynak okuyuculardan) satır satır doğrulandı ve her biri sahte verilerle test edilir. Gerçek bir hesapla denenmediği için ayarlarda "burada denenmedi" etiketiyle görünür.
+Biçimler aracın kaynak kodundan ya da sağlayıcının belgelerinden (yer yer CodexBar, tokscale, ccusage gibi açık kaynak okuyuculardan) satır satır doğrulandı ve her biri sahte verilerle test edilir. Gerçek bir hesapla denenmediği için ayarlarda "burada denenmedi" etiketiyle görünür.
 
 | Tür | Kaynaklar |
 |---|---|
-| Token kayıtları | Gemini CLI, Qwen Code, Kimi CLI, Copilot CLI, OpenCode, Kilo CLI, Goose, Cline, Roo Code, Kilo Code (VS Code), Codebuff/Freebuff, Factory Droid, Amp (eski yerel konuşmalar) |
-| API anahtarı | Z.ai, Kimi Code, MiniMax (Coding Plan), Moonshot, DeepSeek, OpenRouter, Ollama, Factory, Warp, Codebuff, Amp, xAI, Vercel AI Gateway |
-| Yerel oturum | Cursor, GitHub Copilot, JetBrains AI Assistant, Kiro, Grok CLI, Kimi Code CLI, Codebuff CLI, Gemini CLI (Google bireysel hesaplar için Haziran 2026'da kapattı; çoğunlukla Workspace) |
-| Yönlendirici | LiteLLM (trafik + anahtar bütçesi), New API (trafik + bakiye), One API (son 7 gün + bakiye), CLIProxyAPI (yalnızca hesap limitleri), Bifrost (yalnızca trafik) |
+| Token kayıtları | Gemini CLI, Qwen Code, Kimi CLI, Copilot CLI, OpenCode, Kilo CLI, Goose, Cline, Roo Code, Kilo Code (VS Code), Codebuff/Freebuff, Factory Droid, Amp (eski yerel konuşmalar), Zed (ajan paneli; Python 3.14 gerekir), Xum (eski adıyla Mux), Kode |
+| API anahtarı | Z.ai, Kimi Code, MiniMax (Coding Plan), Moonshot, DeepSeek, OpenRouter, Ollama, Factory, Warp, Codebuff, Amp, xAI, Vercel AI Gateway, Claude API (yönetici anahtarı), OpenAI API (yönetici anahtarı), Mistral, Together AI, Fireworks AI, Hugging Face, Perplexity Enterprise, SiliconFlow (uluslararası hesaplar), StepFun, Synthetic, Poe, Venice, DeepInfra, Chutes, OpenCode Go, ClinePass, DevPass, Novita AI, Hyperbolic, Featherless, NanoGPT, Requesty, AIHubMix, ZenMux. Başka anahtar oluşturup silebilen yönetici anahtarı isteyenler (Claude API, OpenAI API, xAI, AIHubMix, ZenMux) ayarlarda uyarıyla gösterilir |
+| Yerel oturum | Cursor, GitHub Copilot, JetBrains AI Assistant, Kiro, Grok CLI, Kimi Code CLI, Codebuff CLI, Gemini CLI (Google bireysel hesaplar için Haziran 2026'da kapattı; çoğunlukla Workspace), Antigravity (açık olan uygulamanın 127.0.0.1'deki kendi sunucusu; yalnızca Linux, uygulama kapalıyken son değerler), Windsurf (uygulamanın sakladığı plan ve kota bilgisi; Windsurf kapalıyken eskiyebilir) |
+| Yönlendirici | LiteLLM (trafik + anahtar bütçesi), New API (trafik + bakiye), One API (son 7 gün + bakiye), CLIProxyAPI (yalnızca hesap limitleri), Bifrost (yalnızca trafik), One Hub ve Done Hub (son 8 gün + bakiye), gpt-load (trafik), uni-api (model başına toplamlar, günlük döküm yok), TensorZero (trafik), LLM Gateway (trafik; Enterprise ana anahtarı), Portkey (trafik), Helicone (yalnızca kredi bakiyesi), agentgateway (yalnızca bütçe durumu, anahtarsız) |
 
 **3. Genel yol**
 
@@ -137,7 +137,12 @@ Biçimler aracın kaynak kodundan (ya da CodexBar, tokscale, ccusage gibi açık
 - Fiyatı bilinmeyen model adları **Model eşlemeleri** ile gerçek modele bağlanır.
 - Listede olmayan sağlayıcıların limitleri CodexBar panosu üzerinden gösterilebilir.
 
-**Desteklenmeyenler ve nedeni:** Crush (yalnızca maliyet tutar, token sayılarının üzerine yazar), 9router (oturum çerezi ister; tek kota yolu kotayı yeniler ve yazar), claude-code-router (yazma işlemleri de içeren tek bir POST arayüzü), Helicone (sorgu arayüzü yalnızca POST), Portkey açık kaynak ve free-claude-code (kullanım arayüzü yok), Vertex AI (her okumada oturumu yenilemek gerekir; uygulama oturum yenilemez), Groq (standart anahtarla kota bilgisi yok), Antigravity (yalnızca çalışan uygulamanın yerel sürecinden okunabiliyor; OmniRoute'a bağlıysa orada görünür), Perplexity, Mistral ve Augment (yalnızca tarayıcı çereziyle).
+**Desteklenmeyenler ve nedeni.** Kural hep aynı: salt okunur, belgelenmiş ya da kaynak kodundan doğrulanmış bir yol yoksa okuyucu yazılmaz.
+
+- **Limit ve bakiye:** Perplexity API kredi bakiyesi, Augment, Abacus, OpenCode Zen, Devin, T3 Chat, Raycast, CommandCode (yalnızca tarayıcı çereziyle; Perplexity Enterprise analiz anahtarıyla okunuyor), Groq, Cohere, Gemini API, Replicate, Cerebras, Nebius (anahtarla bakiye ya da kullanım uç noktası yok), Vertex AI (her okumada oturumu yenilemek gerekir), GitHub Models (30 Temmuz 2026'da kapandı), Alibaba Coding Plan ve StepFun Step Plan (yalnızca konsol oturumu), Volcengine Ark (imzalı ve belgesiz istek; anahtarla tek yol ücretli bir istek), SiliconFlow Çin hesapları (bakiye arayüzü 14 Ağustos 2026'da kapandı), iFlow, 01.AI, Baichuan, ModelScope, Qianfan, Hunyuan, SenseNova, Spark (belgelenmiş bakiye arayüzü bulunamadı), 302.AI (anahtar oluşturup silebilen sistem anahtarı ister, birimi belirsiz), v0 (güncel yanıt biçimi belgelenmemiş), IBM Bob (sunucu adresi yanıttan geliyor, sabitlenemiyor), Windsurf'ün canlı kotası (hesap anahtarını yerel porta düz HTTP ile göndermek gerekir; önbellekteki plan bilgisi okunuyor), Antigravity'nin Google hesabı yolu ve macOS (oturum yenileme / henüz yok).
+- **Bilerek eklenmeyenler:** Kilo Code bakiyesi (okuma, süresi dolan kredileri işleyerek sunucuda yazma yapabiliyor), Continue token kayıtları (kayıttaki sayılar sağlayıcının kullanımı değil, Continue'nun kendi tahmini).
+- **Token kayıtları:** Crush (yalnızca son adımın bağlam boyutunu tutar), OpenClaw (karma depolama; her isteği bir kez saymanın yolu çözülemedi), Kiro CLI (sayılar çoğu zaman sıfır), Trae, Qoder, Augment, Claude Desktop (kapalı kaynak), Warp (yerel kayıt yok), iFlow CLI (yalnızca isteğe bağlı telemetri), Aider (yalnızca `--analytics-log` ile; geçmiş proje klasörlerinde).
+- **Yönlendiriciler:** 9router (oturum çerezi ister; tek kota yolu kotayı yeniler ve yazar), claude-code-router (yazma da yapan tek bir POST arayüzü), Helicone trafiği, agentgateway trafiği, AxonHub, APIPark (sorgular yalnızca POST/GraphQL), Portkey açık kaynak ağ geçidi, free-claude-code, Envoy AI Gateway, Higress, Kong, Zuplo (okunabilir kullanım arayüzü yok), Cloudflare AI Gateway (toplamlar yalnızca GraphQL'de), VoAPI (kapalı kaynak), Veloera (depo kaldırılmış).
 
 ## Komut satırı
 
@@ -159,9 +164,9 @@ ai-usage --service                  # arayüzsüz servis (Plasma bileşeni bunu 
 
 ## Gizlilik
 
-Tüm veriler cihazda kalır: Linux'ta `~/.local/share/ai-usage`, macOS'ta `~/Library/Application Support/ai-usage`, Windows'ta `%LOCALAPPDATA%\ai-usage` (`AI_USAGE_HOME` ile değiştirilebilir). Telemetri yoktur. Ağ istekleri yalnızca şunlara gider: Anthropic ve OpenAI kullanım uç noktaları, kendi yönlendirici sunucularınız, fiyat listesi için `raw.githubusercontent.com` ve sizin açtığınız kaynakların kendi adresleri.
+Tüm veriler cihazda kalır: Linux'ta `~/.local/share/ai-usage`, macOS'ta `~/Library/Application Support/ai-usage`, Windows'ta `%LOCALAPPDATA%\ai-usage` (`AI_USAGE_HOME` ile değiştirilebilir). Telemetri yoktur. Ağ istekleri yalnızca şunlara gider: Anthropic ve OpenAI kullanım uç noktaları, kendi yönlendirici sunucularınız, fiyat listesi için `raw.githubusercontent.com` ve sizin açtığınız kaynakların kendi adresleri (Antigravity için yalnızca bu bilgisayardaki `127.0.0.1`).
 
-Girdiğiniz anahtarlar yalnızca `secrets.json` dosyasında (izinler 0600) durur, arayüze ve `settings.json` dosyasına yazılmaz. Her anahtar yalnızca kendi sağlayıcısının sabit adresine HTTPS ile gönderilir; yönlendirmeler izlenmez. Başka bir programın kayıtlı oturumunu kullanan kaynaklar **salt okunur** çalışır: oturumu yenilemez, dosyaya yazmaz, veritabanını kopyalamaz ya da kilitlemez. Süresi dolmuş bir oturum gönderilmez. Her biri ayarlarda ayrı bir anahtarla açılır:
+Girdiğiniz anahtarlar yalnızca `secrets.json` dosyasında (izinler 0600) durur, arayüze ve `settings.json` dosyasına yazılmaz. Her anahtar yalnızca kendi sağlayıcısının sabit adresine HTTPS ile gönderilir; yönlendirmeler izlenmez. Tek istisna Antigravity'dir: uygulamanın kendi oturum belirteci bilgisayardan çıkmaz, yalnızca o uygulamanın 127.0.0.1'de dinlediği porta gider (uygulamanın hub sunucusu düz HTTP konuştuğu için HTTPS'ten sonra HTTP de denenir). Başka bir programın kayıtlı oturumunu kullanan kaynaklar **salt okunur** çalışır: oturumu yenilemez, dosyaya yazmaz, veritabanını kopyalamaz ya da kilitlemez. Süresi dolmuş bir oturum gönderilmez. Her biri ayarlarda ayrı bir anahtarla açılır:
 
 | Kaynak | Okunan dosya | İstek gittiği adres |
 |---|---|---|
@@ -173,8 +178,12 @@ Girdiğiniz anahtarlar yalnızca `secrets.json` dosyasında (izinler 0600) durur
 | Kimi Code CLI | `~/.kimi-code/credentials/kimi-code.json` | `api.kimi.com` |
 | Codebuff CLI | `~/.config/manicode/credentials.json` | `www.codebuff.com` |
 | Gemini CLI | `~/.gemini/oauth_creds.json` | `cloudcode-pa.googleapis.com` |
+| Antigravity | Bu kullanıcının süreçlerinin `/proc/<pid>/status` ve `cmdline` bilgisi (yalnızca bellekte), eşleşen sürecin `/proc/<pid>/fd` bağlantıları, `/proc/net/tcp` ve `tcp6`; belirteç komut satırında yoksa `~/.gemini/antigravity/daemon/hub_<port>.json` | `127.0.0.1` (yalnızca uygulamanın kendi portu) |
+| Windsurf | `~/.config/Windsurf/User/globalStorage/state.vscdb` (tek anahtar sorgusu; API anahtarı satırı okunmaz) | ağa çıkmaz |
 
-Başka programların veritabanları (OpenCode, Goose, Kilo, Cursor, Kiro) değişmeyecek biçimde açılır. Program kapalıysa veritabanı yanında `-wal`/`-shm` dosyası oluşmaz; açıksa onun dosyalarına okuma işareti yazılmaz.
+Başka programların veritabanları (OpenCode, Goose, Kilo, Cursor, Kiro, Windsurf, Zed) değişmeyecek biçimde açılır. Program kapalıysa veritabanı yanında `-wal`/`-shm` dosyası oluşmaz; açıksa onun dosyalarına okuma işareti yazılmaz.
+
+Token kayıtları yalnızca bu bilgisayarda okunur ve hiçbir yere gönderilmez; yalnızca token sayıları, model ve proje adı saklanır, mesaj metni saklanmaz. Bu sürümde eklenenler: Zed (`~/.local/share/zed/threads/threads.db`), Xum/Mux (`~/.xum`, `~/.mux`, `~/.cmux` altındaki `sessions/*/session-usage.json`), Kode (`~/.kode/projects` altındaki `.jsonl` dosyaları; `~/.claude` okunmaz).
 
 ## Geliştirme
 

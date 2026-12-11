@@ -12,7 +12,7 @@ NAMES = {
     'opencode': 'OpenCode', 'crush': 'Crush', 'amp': 'Amp', 'droid': 'Factory Droid',
     'kimi': 'Kimi CLI', 'copilot': 'Copilot CLI', 'goose': 'Goose', 'cline': 'Cline',
     'roo': 'Roo Code', 'kilo': 'Kilo CLI', 'kilocode': 'Kilo Code', 'codebuff': 'Codebuff', 'pi': 'Pi',
-    'cursor': 'Cursor',
+    'cursor': 'Cursor', 'zed': 'Zed', 'mux': 'Xum (Mux)', 'kode': 'Kode',
 }
 ROUTES = {
     'direct': 'Doğrudan', 'proxy': 'Yönlendirici', 'omniroute': 'OmniRoute', '9router': '9Router',
@@ -20,11 +20,13 @@ ROUTES = {
     'ollama': 'Ollama', 'lmstudio': 'LM Studio', 'bedrock': 'Amazon Bedrock', 'vertex': 'Vertex AI',
     'azure': 'Azure OpenAI', 'ccr': 'Claude Code Router', 'newapi': 'New API', 'oneapi': 'One API',
     'bifrost': 'Bifrost', 'anthropic': 'Anthropic', 'openai': 'OpenAI', 'google': 'Google',
+    'amazon-bedrock': 'Amazon Bedrock', 'deepseek': 'DeepSeek', 'llama.cpp': 'llama.cpp', 'mistral': 'Mistral',
+    'opencode': 'OpenCode', 'vercel_ai_gateway': 'Vercel AI Gateway', 'x_ai': 'xAI',
 }
 SLOTS = 6                    # categorical slots validated for both themes
 FIXED = {'codex': 0, 'claude': 1}
 PREFERENCE = ('gemini', 'opencode', 'qwen', 'copilot', 'amp', 'droid', 'kimi', 'crush', 'goose',
-              'cline', 'roo', 'kilo', 'kilocode', 'codebuff', 'pi', 'cursor')
+              'cline', 'roo', 'kilo', 'kilocode', 'codebuff', 'pi', 'cursor', 'zed', 'mux', 'kode')
 OTHER = 'other'
 
 
@@ -34,7 +36,11 @@ PROVIDERS = {'claude': 'Claude', 'anthropic': 'Anthropic', 'codex': 'Codex', 'op
              'kimi': 'Kimi', 'moonshot': 'Moonshot', 'zai': 'Z.ai', 'glm': 'GLM', 'minimax': 'MiniMax',
              'deepseek': 'DeepSeek', 'openrouter': 'OpenRouter', 'copilot': 'GitHub Copilot',
              'github': 'GitHub', 'cursor': 'Cursor', 'kiro': 'Kiro', 'xai': 'xAI', 'grok': 'Grok',
-             'mistral': 'Mistral', 'groq': 'Groq', 'ollama': 'Ollama', 'iflow': 'iFlow'}
+             'mistral': 'Mistral', 'groq': 'Groq', 'ollama': 'Ollama', 'iflow': 'iFlow',
+             'siliconflow': 'SiliconFlow', 'stepfun': 'StepFun', 'together': 'Together AI', 'fireworks': 'Fireworks AI',
+             'huggingface': 'Hugging Face', 'deepinfra': 'DeepInfra', 'chutes': 'Chutes', 'novita': 'Novita AI',
+             'nanogpt': 'NanoGPT', 'requesty': 'Requesty', 'aihubmix': 'AIHubMix', 'zenmux': 'ZenMux',
+             'windsurf': 'Windsurf'}
 
 
 def route_name(route):

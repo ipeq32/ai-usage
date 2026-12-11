@@ -68,6 +68,8 @@ ComboBox {
             implicitHeight: contentHeight
             model: box.popup.visible ? box.delegateModel : null
             currentIndex: box.highlightedIndex
+            // long lists (40+ API services) scroll: show that they do
+            ScrollIndicator.vertical: ScrollIndicator { }
         }
         background: Rectangle { radius: Theme.radiusMd; color: Theme.elevated; border.width: 1; border.color: Theme.hairlineStrong }
     }

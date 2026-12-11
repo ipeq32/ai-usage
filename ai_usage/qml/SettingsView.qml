@@ -343,6 +343,8 @@ Item {
                         Field { id: apiKey; width: parent.width; echoMode: TextInput.Password; placeholderText: I18n.t("set.apiKey") }
                         T { width: parent.width; visible: !!view.apiInfo; text: view.apiInfo ? view.hint("key", view.apiInfo.id, view.apiInfo.hint) + view.caveat(view.apiInfo.verified) : ""
                             tone: "ash"; size: Theme.captionSm; wrapMode: Text.WordWrap; elide: Text.ElideNone }
+                        // organisation admin keys can do far more than read usage
+                        Banner { width: parent.width; visible: !!(view.apiInfo && view.apiInfo.admin); tone: "warn"; text: I18n.t("set.keyAdmin") }
                         Row {
                             spacing: Theme.s2
                             Btn {
@@ -543,6 +545,7 @@ Item {
                     objectName: "routersCard"
                     property bool adding: false
                     property string pending: ""          // kind|url just added: the form closes once it is in the list
+                    property string prefilled: ""        // the hosted address the form filled in itself, never what was typed
                     readonly property var list: view.s.routers || []
                     width: parent.width
                     order: 1
@@ -582,10 +585,21 @@ Item {
                     Btn { visible: !routersCard.adding; text: I18n.t("set.addRouter"); icon: "plus"; onClicked: routersCard.adding = true }
                     Inset {
                         visible: routersCard.adding
-                        Choice { width: parent.width; label: I18n.t("set.routerKind"); value: view.routerInfo ? view.routerInfo.kind : ""
+                        Choice { objectName: "routerKindChoice"; width: parent.width; label: I18n.t("set.routerKind"); value: view.routerInfo ? view.routerInfo.kind : ""
                                  model: view.routerKinds.map(function (r) { return { key: r.kind, label: r.name } })
-                                 onPicked: function (key) { view.routerKind = key } }
-                        Field { id: routerUrl; width: parent.width; placeholderText: view.routerInfo ? "http://localhost:" + view.routerInfo.port : "" }
+                                 onPicked: function (key) {
+                                     view.routerKind = key
+                                     // hosted services have one fixed address: offer it instead of a localhost guess.
+                                     // Only an empty field or one still holding the previous kind's own address changes,
+                                     // so a key is never sent to the last kind's host and typed text is kept.
+                                     var info = view.routerKinds.filter(function (r) { return r.kind === key })[0]
+                                     var url = routerUrl.text.trim()
+                                     if (!url || url === routersCard.prefilled) {
+                                         routersCard.prefilled = info && info.placeholder ? info.placeholder : ""
+                                         routerUrl.text = routersCard.prefilled
+                                     }
+                                 } }
+                        Field { id: routerUrl; objectName: "routerUrl"; width: parent.width; placeholderText: view.routerInfo ? view.routerInfo.placeholder || "http://localhost:" + view.routerInfo.port : "" }
                         Field { id: routerToken; width: parent.width; echoMode: TextInput.Password; placeholderText: I18n.t("set.routerToken") }
                         T { width: parent.width; visible: !!(view.routerInfo && view.routerInfo.hint); text: view.routerInfo ? view.hint("router", view.routerInfo.kind, view.routerInfo.hint) + view.caveat(view.routerInfo.verified) : ""
                             tone: "ash"; size: Theme.captionSm; wrapMode: Text.WordWrap; elide: Text.ElideNone }
@@ -603,7 +617,7 @@ Item {
                                   busy: !!(view.routerInfo && (view.s.routerTests || {})[view.routerInfo.kind] && view.s.routerTests[view.routerInfo.kind].busy)
                                   onClicked: backend.testRouter(view.routerInfo.kind, routerUrl.text, routerToken.text) }
                             Btn { text: I18n.t("set.cancel"); kind: "quiet"
-                                  onClicked: { routerUrl.text = ""; routerToken.text = ""; routersCard.pending = ""; routersCard.adding = false } }
+                                  onClicked: { routerUrl.text = ""; routerToken.text = ""; routersCard.pending = ""; routersCard.prefilled = ""; routersCard.adding = false } }
                         }
                         Banner {
                             readonly property var result: view.routerInfo ? (view.s.routerTests || {})[view.routerInfo.kind] || null : null
