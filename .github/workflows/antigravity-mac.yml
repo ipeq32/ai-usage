@@ -58,7 +58,7 @@ jobs:
           assert account.windows, 'no quota windows'
           "
           cat "$STAND_IN_LOG"
-          ! grep -q WRONG "$STAND_IN_LOG"
+          if grep -q WRONG "$STAND_IN_LOG"; then echo "a request carried the wrong token"; exit 1; fi
           kill $pid
       - name: A token in argv
         run: |
@@ -74,7 +74,7 @@ jobs:
           assert report.accounts[0].windows
           "
           cat "$STAND_IN_LOG"
-          ! grep -q WRONG "$STAND_IN_LOG"
+          if grep -q WRONG "$STAND_IN_LOG"; then echo "a request carried the wrong token"; exit 1; fi
           kill $pid
       - name: The IDE's server never uses the environment
         run: |

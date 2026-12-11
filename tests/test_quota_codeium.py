@@ -201,7 +201,10 @@ class CodeiumCase(unittest.TestCase):
         os.environ.pop('XDG_CONFIG_HOME', None)
         self.assertEqual(os.path.expanduser('~'), str(self.home))
         self.proc = FakeProc(self.root / 'proc')
+        # the /proc branch, whatever system runs the tests (the Windows and macOS classes switch
+        # their own branch on after this)
         for target, name, value in ((_codeium, 'PROC', str(self.root / 'proc')),
+                                    (_codeium, 'WINDOWS', False), (_codeium, 'MAC', False),
                                     (antigravity, 'sys', types.SimpleNamespace(platform='linux'))):
             patcher = patch.object(target, name, value)
             patcher.start()
