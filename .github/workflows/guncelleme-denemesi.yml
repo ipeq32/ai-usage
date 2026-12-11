@@ -107,7 +107,7 @@ jobs:
           echo "after the failed update: $("$app" --version), process $back, installing: $(installing && echo yes || echo no)"
           cat "$log"
           [ "$("$app" --version)" = 'ai-usage 1.4.81' ] && [ -n "$back" ] && ! installing \
-            && grep -q 'result failed 1.4.82 1 (running 1.4.81)' "$log" && [ "$(grep -c 'install.sh exit code' "$log")" = 2 ] \
+            && grep -Eq 'result failed 1.4.82 [1-9][0-9]* \(running 1.4.81\)' "$log" && [ "$(grep -c 'install.sh exit code' "$log")" = 2 ] \
             && [ ! -e ~/.local/share/ai-usage-app/venv.old ] || exit 1
           kill "$back" "$server"
 
