@@ -147,6 +147,14 @@ class RemoteBackend(QObject):
     def setAutostart(self, on):
         self.call('setAutostart', on)
 
+    @Slot()
+    def checkUpdate(self):
+        self.call('checkUpdate')
+
+    @Slot()
+    def installUpdate(self):
+        self.call('installUpdate')
+
     @Slot(str, str, str)
     def addRouter(self, kind, url, token):
         self.call('addRouter', kind, url, token)

@@ -55,6 +55,8 @@ class ServiceApp(QObject):
         self.backend.on_open_window = self.open_window
         self.backend.on_pick_profile = lambda agent: self.open_window('settings', agent)
         self.backend.on_open_dir = open_path
+        self.backend.on_open_url = open_path
+        self.backend.service_mode = True
         self.tray = self.window = None
         self.bus = None if demo else bus.register(self.backend)
         self.trim = QTimer(self)

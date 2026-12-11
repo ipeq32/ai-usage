@@ -43,6 +43,8 @@ DEFAULTS = {
     'icon_window': 'both',
     'routers': [],           # other routers: [{'id', 'kind', 'url', 'traffic'}]; keys in secrets router_tokens
     'local_quota': [],       # local-login quota readers the user turned on (each reads another tool's login)
+    'update_check': True,    # look for a new version a few times a day (reads update.json from GitHub)
+    'update_announced': '',  # the newest version a notification was shown for
     'agents_off': [],        # agents whose token logs are not scanned   # which windows drive the icon: 'both' (5 h and weekly), 'session', 'weekly'
 }
 SECRET_KEYS = ('omni_token', 'api_tokens', 'router_tokens')

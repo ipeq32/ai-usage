@@ -1,0 +1,335 @@
+"""New versions for the packaged app.
+
+The latest release carries update.json: its version, and for each package its file name, size and
+SHA-256. The check reads that one file (nothing is sent). An install downloads the file for this
+kind of install, checks size and SHA-256, and puts it in place:
+
+- windows:  the Inno Setup installer, run silently once the app has quit; then the app again
+- mac:      the .dmg's app replaces this one once the app has quit; then the app again
+- appimage: the new AppImage replaces this file; then the app again
+- deb:      dpkg -i through pkexec (the desktop asks for the admin password); then the app again
+- manual:   anything else (an .rpm, a copy on a read-only disk, the Plasma service): the release page
+- source:   a source install (install.sh): the release page and the command that updates it
+
+The app comes back with --tray. A new copy started while the old one still runs would find it
+(single instance) and quit, so every helper waits for the old process to end first.
+"""
+
+import hashlib
+import json
+import os
+import platform
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from pathlib import Path
+
+from . import START_ENV, __version__, autostart
+from .net import opener
+
+FEED = 'https://github.com/ipeq32/ai-usage/releases/latest/download/update.json'
+PAGE = 'https://github.com/ipeq32/ai-usage/releases/latest'
+
+
+class UpdateError(Exception):
+    """code: net | missing | checksum | auth | failed; detail: the first line of what went wrong."""
+
+    def __init__(self, code, detail=''):
+        super().__init__(f'{code}: {detail}' if detail else code)
+        self.code, self.detail = code, str(detail).splitlines()[0][:300] if detail else ''
+
+
+def feed():
+    # tests point this at a local server that serves a higher version
+    return os.environ.get('AI_USAGE_UPDATE_FEED') or FEED
+
+
+def parse(version):
+    return tuple(int(part) for part in re.findall(r'\d+', str(version))[:3])
+
+
+def newer(version, than=__version__):
+    return parse(version) > parse(than)
+
+
+# what kind of install this is ---------------------------------------------------------------
+
+
+def bundle():
+    """macOS: the .app this program runs from."""
+    exe = Path(sys.executable).resolve()
+    app = exe.parents[2] if len(exe.parents) > 2 else None
+    return app if app is not None and app.suffix == '.app' and exe.parent.name == 'MacOS' else None
+
+
+def deb_installed():
+    try:
+        out = subprocess.run(['dpkg-query', '-W', '-f=${Status}', 'ai-usage'], capture_output=True, text=True,
+                             timeout=10, env=clean_env()).stdout
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return out.strip().endswith('installed') and 'not-installed' not in out
+
+
+def kind(service=False):
+    if not autostart.frozen():
+        return 'source'
+    if service:
+        return 'manual'   # the Plasma service: installing from there is not tried yet
+    exe = Path(sys.executable).resolve()
+    if os.name == 'nt':
+        return 'windows' if (exe.parent / 'unins000.exe').is_file() else 'manual'
+    if sys.platform == 'darwin':
+        app = bundle()
+        ok = app is not None and not str(app).startswith('/Volumes/') and os.access(app.parent, os.W_OK)
+        return 'mac' if ok else 'manual'
+    if os.environ.get('APPIMAGE'):
+        return 'appimage' if os.access(Path(os.environ['APPIMAGE']).parent, os.W_OK) else 'manual'
+    if str(exe).startswith('/opt/ai-usage/') and shutil.which('pkexec') and deb_installed():
+        return 'deb'
+    return 'manual'   # .rpm: not tried on a real system yet
+
+
+def asset(kind_):
+    if kind_ == 'mac':
+        return 'mac-arm64' if platform.machine() == 'arm64' else 'mac-x64'
+    return kind_ if kind_ in ('windows', 'appimage', 'deb') else None
+
+
+# check and download -------------------------------------------------------------------------
+
+
+def _request(url):
+    return urllib.request.Request(url, headers={'User-Agent': f'ai-usage/{__version__}'})
+
+
+def _fail(error):
+    """An exception from the network as an UpdateError."""
+    if isinstance(error, UpdateError):
+        return error
+    if isinstance(error, urllib.error.HTTPError):
+        return UpdateError('missing' if error.code == 404 else 'net', f'HTTP {error.code}')
+    if isinstance(error, (urllib.error.URLError, OSError, TimeoutError)):
+        return UpdateError('net', getattr(error, 'reason', None) or error)
+    return UpdateError('failed', error)
+
+
+def check(timeout=20):
+    """The latest release's update.json: {'version', 'files': {key: {'name', 'size', 'sha256'}}}."""
+    try:
+        with opener(redirects=True).open(_request(feed()), timeout=timeout) as response:
+            info = json.loads(response.read(1_000_000).decode('utf-8'))
+    except ValueError as error:
+        raise UpdateError('missing', error)
+    except Exception as error:
+        raise _fail(error)
+    if not isinstance(info, dict) or not isinstance(info.get('version'), str) or not isinstance(info.get('files'), dict):
+        raise UpdateError('missing', 'update.json has no version or files')
+    return info
+
+
+def entry(info, kind_):
+    item = (info.get('files') or {}).get(asset(kind_) or '')
+    if not isinstance(item, dict):
+        return None
+    name = str(item.get('name') or '')
+    if not name or '/' in name or '\\' in name or name.startswith('.'):
+        return None
+    return {'name': name, 'size': int(item.get('size') or 0), 'sha256': str(item.get('sha256') or '').lower()}
+
+
+def download(item, folder, progress=lambda done, size: None):
+    """Fetch the file next to the feed into folder; returns its path once size and SHA-256 match."""
+    url = urllib.parse.urljoin(feed(), urllib.parse.quote(item['name']))
+    final = Path(folder) / item['name']
+    part = Path(folder) / f'.{item["name"]}.part'
+    digest, done = hashlib.sha256(), 0
+    try:
+        with opener(redirects=True).open(_request(url), timeout=60) as response, open(part, 'wb') as out:
+            size = item['size'] or int(response.headers.get('Content-Length') or 0)
+            while True:
+                chunk = response.read(256 * 1024)
+                if not chunk:
+                    break
+                out.write(chunk)
+                digest.update(chunk)
+                done += len(chunk)
+                progress(done, size)
+    except Exception as error:
+        part.unlink(missing_ok=True)
+        raise _fail(error)
+    if (item['size'] and done != item['size']) or digest.hexdigest() != item['sha256']:
+        part.unlink(missing_ok=True)
+        raise UpdateError('checksum', f'{done} bytes, sha256 {digest.hexdigest()[:12]}…')
+    os.replace(part, final)
+    return final
+
+
+def folder_for(kind_):
+    """Where the download goes: beside the AppImage (so it can be renamed into place), beside the
+    .app (the same disk, so it can be moved into place), elsewhere a temporary folder."""
+    if kind_ == 'appimage':
+        return Path(os.environ['APPIMAGE']).parent
+    if kind_ == 'mac':
+        return Path(tempfile.mkdtemp(prefix='.ai-usage-update-', dir=bundle().parent))
+    return Path(tempfile.mkdtemp(prefix='ai-usage-update-'))
+
+
+# install ------------------------------------------------------------------------------------
+
+
+def clean_env(relaunch=False):
+    """The environment for a program this one starts: without what PyInstaller's bootloader and
+    this app set for themselves (library paths, Qt's platform choice), as the session had it."""
+    env = dict(os.environ)
+    for key in list(env):
+        if key.startswith('_PYI_') or key.startswith('_MEIPASS'):
+            del env[key]
+    for var in ('LD_LIBRARY_PATH', 'LIBPATH'):
+        if f'{var}_ORIG' in env:
+            env[var] = env.pop(f'{var}_ORIG')
+        else:
+            env.pop(var, None)
+    base = getattr(sys, '_MEIPASS', None)
+    if base and env.get('PATH'):
+        env['PATH'] = os.pathsep.join(p for p in env['PATH'].split(os.pathsep) if not p.startswith(base))
+    for key, value in START_ENV.items():
+        if value is None:
+            env.pop(key, None)
+        else:
+            env[key] = value
+    if relaunch:
+        # the new copy must start as an app of its own, not as a child of this one
+        env['PYINSTALLER_RESET_ENVIRONMENT'] = '1'
+        for key in ('APPIMAGE', 'APPDIR', 'ARGV0', 'OWD'):
+            env.pop(key, None)
+    return env
+
+
+def _detached_posix(script, args):
+    """sh -c script, in a session of its own, outliving this process. Python closes every other
+    file descriptor in the child (close_fds), so nothing of this process (an AppImage's mount,
+    sockets) stays open in it."""
+    subprocess.Popen(['/bin/sh', '-c', script, 'sh', *map(str, args)], cwd='/', env=clean_env(relaunch=True),
+                     stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                     start_new_session=True, close_fds=True)
+
+
+WAIT = 'while kill -0 "$1" 2>/dev/null; do sleep 0.3; done; shift; '
+
+
+def relaunch_posix(argv):
+    """After this process (its pid is passed) has ended, start argv."""
+    _detached_posix(WAIT + 'exec "$@"', [os.getpid(), *argv])
+
+
+def install_appimage(new_file, item):
+    old = Path(os.environ['APPIMAGE'])
+    # a versioned name follows the version; a name without one (AI-Usage.AppImage) is kept
+    dest = old.parent / item['name'] if re.search(r'\d+\.\d+\.\d+', old.name) else old
+    os.chmod(new_file, 0o755)
+    os.replace(new_file, dest)
+    if dest != old:
+        old.unlink(missing_ok=True)
+    relaunch_posix([dest, '--tray'])
+
+
+def install_deb(file):
+    try:
+        result = subprocess.run(['pkexec', '--disable-internal-agent', '/usr/bin/dpkg', '-i', str(file)],
+                                capture_output=True, text=True, timeout=900, env=clean_env())
+    except (OSError, subprocess.SubprocessError) as error:
+        raise UpdateError('failed', error)
+    finally:
+        shutil.rmtree(file.parent, ignore_errors=True)
+    if result.returncode in (126, 127):
+        raise UpdateError('auth', f'pkexec exited with code {result.returncode}')
+    if result.returncode:
+        detail = (result.stderr or result.stdout).strip().splitlines()
+        raise UpdateError('failed', f'dpkg exited with code {result.returncode}' + (f': {detail[-1]}' if detail else ''))
+    relaunch_posix(['/opt/ai-usage/ai-usage', '--tray'])
+
+
+def install_mac(dmg):
+    app, work = bundle(), dmg.parent
+    mount = work / 'dmg'
+    mount.mkdir()
+    run = lambda *argv: subprocess.run(argv, check=True, capture_output=True, timeout=300, env=clean_env())
+    try:
+        run('hdiutil', 'attach', '-nobrowse', '-readonly', '-noautoopen', '-mountpoint', str(mount), str(dmg))
+        try:
+            run('ditto', str(mount / 'AI Usage.app'), str(work / 'AI Usage.app'))
+        finally:
+            subprocess.run(['hdiutil', 'detach', str(mount), '-force'], capture_output=True, timeout=120)
+    except (OSError, subprocess.SubprocessError) as error:
+        shutil.rmtree(work, ignore_errors=True)
+        raise UpdateError('failed', getattr(error, 'stderr', b'').decode(errors='replace').strip() or error)
+    # once this process has ended: the old app aside, the new one in its place (the old one back
+    # if that fails), then start it and clear up
+    script = WAIT + (
+        'app="$1"; work="$2"; '
+        'mv "$app" "$work/old.app" || exit 1; '
+        'if ! mv "$work/AI Usage.app" "$app"; then mv "$work/old.app" "$app"; fi; '
+        'xattr -dr com.apple.quarantine "$app" 2>/dev/null; '
+        'open "$app" --args --tray; rm -rf "$work"')
+    _detached_posix(script, [os.getpid(), app, work])
+
+
+def install_windows(setup):
+    exe = Path(autostart.app_executable()).resolve()
+    # the installer remembers the login item from the first install; what the app's own switch
+    # says now is what must stay
+    tasks = 'startup' if autostart.enabled() else '!startup'
+    quote = lambda value: "'" + str(value).replace("'", "''") + "'"
+    script = '\n'.join([
+        "$ErrorActionPreference = 'SilentlyContinue'",
+        f'while (Get-Process -Id {os.getpid()}) {{ Start-Sleep -Milliseconds 300 }}',
+        f"$p = Start-Process -FilePath {quote(setup)} -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/MERGETASKS=\"{tasks}\"' -PassThru",
+        '$p.WaitForExit()',
+        f"Start-Process -FilePath {quote(exe)} -ArgumentList '--tray'",
+        f'Remove-Item -LiteralPath {quote(setup.parent)} -Recurse -Force',
+    ])
+    import base64
+    import ctypes
+    encoded = base64.b64encode(script.encode('utf-16-le')).decode()
+    flags = 0x00000008 | 0x00000200 | 0x08000000   # DETACHED_PROCESS, CREATE_NEW_PROCESS_GROUP, CREATE_NO_WINDOW
+    # PyInstaller's DLL folder is passed on to children; PowerShell must load its own DLLs
+    ctypes.windll.kernel32.SetDllDirectoryW(None)
+    try:
+        subprocess.Popen(['powershell.exe', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
+                          '-WindowStyle', 'Hidden', '-EncodedCommand', encoded],
+                         creationflags=flags, env=clean_env(relaunch=True), cwd=str(setup.parent), close_fds=True,
+                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    finally:
+        if getattr(sys, '_MEIPASS', None):
+            ctypes.windll.kernel32.SetDllDirectoryW(sys._MEIPASS)
+
+
+def install(kind_, file, item):
+    """Put the downloaded file in place. When this returns without an error, the caller quits
+    the app: a helper starts the new version once it has."""
+    if kind_ == 'windows':
+        install_windows(file)
+    elif kind_ == 'mac':
+        install_mac(file)
+    elif kind_ == 'appimage':
+        install_appimage(file, item)
+    elif kind_ == 'deb':
+        install_deb(file)
+    else:
+        raise UpdateError('failed', f'no installer for {kind_}')
+
+
+def log(text):
+    """One line on stderr (the update tests read it; a windowed Windows app has no stderr)."""
+    if sys.stderr is not None:
+        try:
+            print(f'[update {time.strftime("%H:%M:%S")}] {text}', file=sys.stderr, flush=True)
+        except (OSError, ValueError):
+            pass

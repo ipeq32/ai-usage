@@ -224,6 +224,12 @@ jobs:
           pattern: pkg-*
           path: out
           merge-multiple: true
+      - uses: actions/checkout@v4
+        with:
+          path: src
+      # what the apps read to update themselves (ai_usage/update.py): the version, and each
+      # package's name, size and SHA-256 (only the packages that were really built)
+      - run: python3 src/packaging/update_json.py out "${GITHUB_REF_NAME#v}"
       - run: ls -la out
       # a draft: nothing is public until it is published by hand on GitHub
       - uses: softprops/action-gh-release@v2

@@ -20,7 +20,7 @@ CALLS = {
     'setTokenFilter': (str, str, str),
     'addRouter': (str, str, str), 'removeRouter': (str,), 'testRouter': (str, str, str),
     'addApiKey': (str, str, str, str), 'removeApiKey': (str,), 'setLocalQuota': (str, bool),
-    'setAgentLogs': (str, bool),
+    'setAgentLogs': (str, bool), 'checkUpdate': (), 'installUpdate': (),
 }
 
 

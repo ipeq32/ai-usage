@@ -13,7 +13,7 @@ from pathlib import Path
 
 from PySide6.QtCore import QCoreApplication, QObject, QTimer, QUrl, Property, Signal, Slot
 
-from . import __version__, autostart, claude_setup, i18n, usage_view
+from . import __version__, autostart, claude_setup, i18n, update, usage_view
 from .local import SourceError
 from .model import Report, fresh, pace
 from .omni import combo_aliases, traffic, whoami
@@ -23,6 +23,7 @@ from .storage import read_json, write_json
 
 ALIAS_INTERVAL = 1800   # seconds between OmniRoute call-log reads for combo aliases
 DETECT_EVERY = 600     # seconds between checks of which tools and agents are installed
+UPDATE_EVERY = 6 * 3600   # seconds between checks for a new version (the first one a minute after start)
 
 
 def background(work):
@@ -84,6 +85,7 @@ class Backend(QObject):
     _omni_test_done = Signal(object)
     _detect_done = Signal(object)
     _router_test_done = Signal(str, object)
+    _update_done = Signal(object)
 
     def __init__(self, service, demo=False):
         super().__init__()
@@ -130,6 +132,20 @@ class Backend(QObject):
         self.on_reopen_panel = None
         self.on_pick_profile = None      # service mode: the folder picker lives in the window client
         self.on_open_dir = None
+        self.on_open_url = None          # service mode: no GUI library to open a link with
+        self.service_mode = False        # the Plasma widget's background service
+        # new versions: see update.py. Off with sample data (demo, smoke).
+        self.update_state = {'status': 'idle', 'current': __version__, 'kind': '', 'page': update.PAGE}
+        self._update_info = None
+        self._update_done.connect(self._apply_update)
+        self.update_timer = QTimer(self)
+        self.update_timer.timeout.connect(lambda: self.check_update(manual=False))
+        self.update_first = QTimer(self)
+        self.update_first.setSingleShot(True)
+        self.update_first.timeout.connect(self.start_updates)
+        if not demo:
+            # tests serve a newer version locally and need not wait a minute
+            self.update_first.start(3000 if os.environ.get('AI_USAGE_UPDATE_FEED') else 60_000)
         self._limits_done.connect(self._apply_limits)
         self._tokens_done.connect(self._apply_tokens)
         self._omni_done.connect(self._apply_omni)
@@ -165,6 +181,7 @@ class Backend(QObject):
         except OSError:
             cfg['autostart'] = False
         cfg['version'] = __version__
+        cfg['update'] = self.update_state
         cfg['plasmoid'] = self.plasmoid
         cfg['dataDir'] = str(self.service.root)
         cfg['claudeSetup'] = self.claude_setup_info()
@@ -529,6 +546,11 @@ class Backend(QObject):
             self.refresh_tokens(scan=True)
         elif key in ('icon', 'icon_window'):
             self.update_icon()
+        elif key == 'update_check' and not self.demo:
+            self.update_timer.stop()
+            if value:
+                self.update_timer.start(UPDATE_EVERY * 1000)
+                self.check_update(manual=False)
         if key != 'tab':
             self.publish()
 
@@ -860,3 +882,112 @@ class Backend(QObject):
     @Slot()
     def quit(self):
         QCoreApplication.instance().quit()
+
+    # new versions --------------------------------------------------------------------
+
+    def open_url(self, url):
+        if self.on_open_url:
+            self.on_open_url(url)
+        else:
+            from PySide6.QtGui import QDesktopServices
+            QDesktopServices.openUrl(QUrl(url))
+
+    def set_update(self, **changes):
+        self.update_state = {**self.update_state, **changes}
+        update.log(' '.join(f'{k}={v}' for k, v in changes.items() if k != 'percent' or v in (0, 100)))
+        self.publish()
+
+    def start_updates(self):
+        self.update_state['kind'] = update.kind(service=self.service_mode or self.plasmoid)
+        if self.cfg.get('update_check', True):
+            self.check_update(manual=False)
+            self.update_timer.start(UPDATE_EVERY * 1000)
+        else:
+            self.publish()
+
+    def check_update(self, manual):
+        if self.demo or self.update_state['status'] in ('checking', 'downloading', 'installing'):
+            return
+        if not self.update_state.get('kind'):
+            self.update_state['kind'] = update.kind(service=self.service_mode or self.plasmoid)
+        before = self.update_state['status']
+        self.set_update(status='checking', error='', detail='')
+
+        def work():
+            try:
+                self._update_done.emit({'checked': update.check()})
+            except update.UpdateError as error:
+                self._update_done.emit({'error': error, 'manual': manual, 'before': before})
+            except Exception as error:   # never let a check take the app down
+                self._update_done.emit({'error': update.UpdateError('failed', error), 'manual': manual, 'before': before})
+        background(work)
+
+    @Slot()
+    def checkUpdate(self):
+        self.check_update(manual=True)
+
+    @Slot()
+    def installUpdate(self):
+        kind, info = self.update_state.get('kind'), self._update_info
+        item = update.entry(info, kind) if info else None
+        if self.demo or self.update_state['status'] in ('checking', 'downloading', 'installing'):
+            return
+        if not item or not update.newer(info['version']):
+            self.open_url(update.PAGE)     # an .rpm, a source install, the service: the release page
+            return
+        self.set_update(status='downloading', percent=0, error='', detail='')
+        last = [-1]
+
+        def progress(done, size):
+            percent = int(done * 100 / size) if size else 0
+            if percent != last[0]:
+                last[0] = percent
+                self._update_done.emit({'percent': percent})
+
+        def work():
+            folder = None
+            try:
+                folder = update.folder_for(kind)
+                file = update.download(item, folder, progress)
+                self._update_done.emit({'stage': 'installing'})
+                update.install(kind, file, item)
+                self._update_done.emit({'installed': True})
+            except Exception as error:
+                if kind in ('mac', 'windows') and folder is not None:
+                    import shutil
+                    shutil.rmtree(folder, ignore_errors=True)
+                self._update_done.emit({'error': error if isinstance(error, update.UpdateError)
+                                        else update.UpdateError('failed', error), 'manual': True})
+        threading.Thread(target=work, daemon=True).start()
+
+    def _apply_update(self, result):
+        if 'percent' in result:
+            if self.update_state['status'] == 'downloading':
+                self.set_update(percent=result['percent'])
+        elif 'stage' in result:
+            self.set_update(status='installing')
+        elif 'installed' in result:
+            # a helper starts the new version once this process has ended
+            QTimer.singleShot(200, QCoreApplication.instance().quit)
+        elif 'error' in result:
+            error = result['error']
+            if result.get('manual'):
+                self.set_update(status='error', error=error.code, detail=error.detail)
+            else:   # a check in the background that failed (offline): no alarm, as it was
+                self.set_update(status=result.get('before') if result.get('before') not in (None, 'checking') else 'idle')
+        elif 'checked' in result:
+            info = result['checked']
+            self._update_info = info
+            version = info['version']
+            if not update.newer(version):
+                self.set_update(status='none', version=version, checkedAt=int(time.time()))
+                return
+            item = update.entry(info, self.update_state['kind'])
+            self.set_update(status='available', version=version, checkedAt=int(time.time()), installable=bool(item))
+            if self.cfg.get('update_announced') != version:
+                self.cfg['update_announced'] = version
+                self.save()
+                if self.on_notify:
+                    self.on_notify(self.t('notify.title'), self.t('notify.update', version), False)
+            if os.environ.get('AI_USAGE_UPDATE_FEED') and os.environ.get('AI_USAGE_UPDATE_AUTO') == '1':
+                self.installUpdate()      # tests only: the button, pressed for them

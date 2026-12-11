@@ -153,6 +153,8 @@ def utf8_output():
 def main(argv=None):
     utf8_output()
     parser = argparse.ArgumentParser(prog='ai-usage', description='AI abonelik limitleri ve token kullanımı')
+    from . import __version__
+    parser.add_argument('--version', action='version', version=f'ai-usage {__version__}')
     parser.add_argument('--demo', action='store_true', help='örnek veriyle aç (gerçek hesap ve kayıt okunmaz)')
     parser.add_argument('--tray', action='store_true', help='yalnızca tepside başlat')
     parser.add_argument('--service', action='store_true', help='arka plan servisi (Plasma bileşeni D-Bus ile başlatır)')
