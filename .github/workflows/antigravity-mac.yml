@@ -1,0 +1,106 @@
+# Antigravity on macOS: the reader finds a server by its executable path and flags (libproc and
+# sysctl), takes the token from argv or, for the app's own server, from the one environment
+# variable current hub launchers use, finds the ports the process itself listens on and asks it on
+# 127.0.0.1. Antigravity itself can't run here (it needs a Google sign-in), so a compiled stand-in
+# with the same executable name, flags and variable answers with the unit tests' fixtures
+# (.github/antigravity/stand_in.go; a renamed Python could re-exec under another path).
+name: Antigravity (macOS)
+
+on:
+  push:
+    branches: [guncelleme-kaynak]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  mac:
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-go@v5
+        with:
+          go-version: stable
+          cache: false
+      - name: Unit tests
+        run: python -m unittest tests.test_quota_codeium
+      - name: Stand-in named like the real server
+        run: |
+          bin="$RUNNER_TEMP/Antigravity.app/Contents/Resources/app/extensions/antigravity/bin"
+          mkdir -p "$bin"
+          go build -o "$bin/language_server_macos_arm" .github/antigravity/stand_in.go
+          python -I .github/antigravity/stand_in.py --dump "$RUNNER_TEMP/fixtures"
+          echo "SERVER=$bin/language_server_macos_arm" >> "$GITHUB_ENV"
+          echo "STAND_IN_FIXTURES=$RUNNER_TEMP/fixtures" >> "$GITHUB_ENV"
+      - name: The app's server with its token in the environment
+        run: |
+          export STAND_IN_PORT=43125 STAND_IN_LOG="$RUNNER_TEMP/env.log"
+          ANTIGRAVITY_SERVER_CSRF_TOKEN=envToken_89abcdef "$SERVER" --app_data_dir antigravity --extension_server_port 43125 &
+          pid=$!
+          sleep 2
+          lsof -nP -a -p $pid -iTCP -sTCP:LISTEN || true
+          python -I -c "
+          import sys; sys.path.insert(0, '.')
+          from ai_usage.quota import _codeium, _macproc, antigravity
+          print('processes', [(p, a[0].rsplit('/', 1)[-1]) for p, a in _macproc.processes()])
+          print('ports', _macproc.listening_ports($pid))
+          seen, usable, reasons = antigravity.servers()
+          print('seen', seen, 'usable', [(s.pid, s.ports) for s in usable], 'reasons', reasons)
+          assert usable and usable[0].pid == $pid and usable[0].ports == (43125,), 'server not found'
+          report = antigravity.read({})
+          account = report.accounts[0]
+          print('account', account.name, 'plan', account.plan, 'windows', len(account.windows))
+          assert account.windows, 'no quota windows'
+          "
+          cat "$STAND_IN_LOG"
+          ! grep -q WRONG "$STAND_IN_LOG"
+          kill $pid
+      - name: A token in argv
+        run: |
+          export STAND_IN_PORT=43126 STAND_IN_LOG="$RUNNER_TEMP/argv.log"
+          "$SERVER" --app_data_dir antigravity --csrf_token argvToken_0123abcd &
+          pid=$!
+          sleep 2
+          python -I -c "
+          import sys; sys.path.insert(0, '.')
+          from ai_usage.quota import antigravity
+          report = antigravity.read({})
+          print('argv account windows', len(report.accounts[0].windows))
+          assert report.accounts[0].windows
+          "
+          cat "$STAND_IN_LOG"
+          ! grep -q WRONG "$STAND_IN_LOG"
+          kill $pid
+      - name: The IDE's server never uses the environment
+        run: |
+          export STAND_IN_PORT=43127 STAND_IN_LOG="$RUNNER_TEMP/ide.log"
+          ANTIGRAVITY_SERVER_CSRF_TOKEN=envToken_89abcdef "$SERVER" --app_data_dir antigravity-ide &
+          pid=$!
+          sleep 2
+          python -I -c "
+          import sys; sys.path.insert(0, '.')
+          from ai_usage.limits import LimitError
+          from ai_usage.quota import antigravity
+          try:
+              antigravity.read({}); raise SystemExit('read an IDE server with an environment token')
+          except LimitError as error:
+              print('refused:', error.code, error.detail); assert error.code == 'unsupported'
+          "
+          test ! -s "$STAND_IN_LOG"
+          kill $pid
+      - name: Nothing running
+        run: |
+          python -I -c "
+          import sys; sys.path.insert(0, '.')
+          from ai_usage.limits import LimitError
+          from ai_usage.quota import antigravity
+          try:
+              antigravity.read({}); raise SystemExit('read with no server')
+          except LimitError as error:
+              print('no server:', error.code); assert error.code == 'not_running'
+          "

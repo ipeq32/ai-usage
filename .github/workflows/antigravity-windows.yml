@@ -7,7 +7,7 @@ name: Antigravity (Windows)
 
 on:
   push:
-    branches: [antigravity-windows]
+    branches: [antigravity-windows, guncelleme-kaynak]
   workflow_dispatch:
 
 permissions:

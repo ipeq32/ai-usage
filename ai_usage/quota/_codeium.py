@@ -1,9 +1,9 @@
 """Codeium-style language servers on this machine (Antigravity runs one): find the server process,
 the ports it listens on, and ask it read-only questions over loopback. Private: providers() skips it.
 
-Linux: from /proc. Windows: through the Win32 API (_winproc.py, the same rules: this user's
-processes only, exact argv, the pid's own listeners). Neither starts, signals or lists anything
-through a subprocess.
+Linux: from /proc. Windows: through the Win32 API (_winproc.py); macOS: through libproc and sysctl
+(_macproc.py). Both follow the same rules: this user's processes only, exact argv, the pid's own
+listeners. None of them starts, signals or lists anything through a subprocess.
 
 - A process counts only when all four values on the ``Uid:`` line of /proc/<pid>/status are this
   user's uid, and its argv is read from /proc/<pid>/cmdline (NUL-separated, exact elements).
@@ -54,8 +54,11 @@ from dataclasses import dataclass, field
 from ..limits import LimitError
 
 WINDOWS = sys.platform == 'win32'
+MAC = sys.platform == 'darwin'
 if WINDOWS:
     from . import _winproc
+if MAC:
+    from . import _macproc
 
 PROC = '/proc'                      # tests point this at a fake tree
 HOST = '127.0.0.1'
@@ -100,6 +103,8 @@ def owned(pid):
     (Windows: the user SID of its token is this process's)."""
     if WINDOWS:
         return _winproc.owned(pid)
+    if MAC:
+        return _macproc.owned(pid)
     try:
         raw = _read(f'{PROC}/{pid}/status', STATUS_LIMIT)
     except OSError:
@@ -116,6 +121,8 @@ def argv_of(pid):
     """The process's argv as exact elements, or None when unreadable, empty or oversized."""
     if WINDOWS:
         return _winproc.argv_of(pid)
+    if MAC:
+        return _macproc.argv_of(pid)
     try:
         raw = _read(f'{PROC}/{pid}/cmdline', CMDLINE_LIMIT)
     except OSError:
@@ -132,10 +139,12 @@ def argv_of(pid):
 
 
 def processes():
-    """(pid, argv) of every process of this user, by pid (Windows: of this user's language servers
-    and agy processes only, picked by executable name before anything is opened)."""
+    """(pid, argv) of every process of this user, by pid (Windows and macOS: of this user's language
+    servers and agy processes only, picked by executable name before anything is read)."""
     if WINDOWS:
         return _winproc.processes()
+    if MAC:
+        return _macproc.processes()
     try:
         names = os.listdir(PROC)
     except OSError:
@@ -210,6 +219,15 @@ def product(argv):
     return 'antigravity' if antigravity else 'windsurf'
 
 
+def env_token(pid, argv):
+    """macOS only: the ANTIGRAVITY_SERVER_CSRF_TOKEN the process was started with, when well-formed.
+    Nothing else of its environment is kept (_macproc.py)."""
+    if not MAC:
+        return None
+    value = _macproc.env_token(pid, argv)
+    return value if isinstance(value, str) and TOKEN.fullmatch(value) else None
+
+
 def argv_token(argv):
     """The ``--csrf_token`` value when given once and well-formed, else None."""
     present, value = flag(argv, '--csrf_token')
@@ -277,6 +295,8 @@ def listening_ports(pid):
     """Ports on which ``pid`` itself listens, reachable at 127.0.0.1 and shared with no other socket."""
     if WINDOWS:
         return _winproc.listening_ports(pid)
+    if MAC:
+        return _macproc.listening_ports(pid)
     inodes = _socket_inodes(pid)
     rows = _listeners() if inodes else None
     if not rows:

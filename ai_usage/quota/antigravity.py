@@ -1,8 +1,9 @@
 """Google Antigravity: the quotas the running Antigravity app's own language server reports on
 127.0.0.1, read-only. Nothing is started; with the app closed the reader says 'not_running' and the
-last good numbers stay on screen, marked stale. Linux and Windows (see _codeium.py and _winproc.py
-for the process, port and request rules); not macOS, where current hubs keep the token in the
-server's environment, which is not read.
+last good numbers stay on screen, marked stale. Linux, Windows and macOS (see _codeium.py,
+_winproc.py and _macproc.py for the process, port and request rules). On macOS current hubs hand the
+app's server its token in the environment variable ANTIGRAVITY_SERVER_CSRF_TOKEN; that one variable
+is read from the server's own process (nothing else of its environment is kept).
 
 Sources (repo @ commit, file:lines, what each range shows):
 - CodexBar @ d4cbf118 (steipete/CodexBar), Sources/CodexBarCore/Providers/Antigravity/:
@@ -54,9 +55,11 @@ Sources (repo @ commit, file:lines, what each range shows):
 
 UNVERIFIED (nothing could be tried here; Antigravity is not installed):
 - The Linux process and argv of current releases. Hub 2.34+ launchers keep the token out of argv
-  (macOS: an environment variable; elsewhere: the hub file above, from Henrik-3 and codeburn). The
-  hub-file read (``hub_token``) is the only file this reader opens; its Linux behaviour is unverified.
-  /proc/<pid>/environ is never read.
+  (macOS: the environment variable above, from CodexBar; elsewhere: the hub file above, from Henrik-3
+  and codeburn). The hub-file read (``hub_token``) is the only file this reader opens; its Linux
+  behaviour is unverified. /proc/<pid>/environ is never read; on macOS only the app server's
+  ANTIGRAVITY_SERVER_CSRF_TOKEN is (never an IDE server's or agy's: CodexBar docs/antigravity.md:276-284
+  takes it for app servers only). UNVERIFIED on a real macOS install.
 - Per-model GetUserStatus rows carry no window length: they are shown with an unknown length
   (``minutes=None``). Summary buckets use 300/10080 from their cadence. Neither is plan-wide (two model
   families with separate pools), so no window is ``general``.
@@ -64,7 +67,7 @@ UNVERIFIED (nothing could be tried here; Antigravity is not installed):
   The row is skipped.
 - Units of prompt/flow credits (shown as reported) and of ``availableCredits``.
 Not supported: the tokenless ``agy`` CLI server (1.2.2+ rejects tokenless requests, docs/antigravity.md
-84-87), Google OAuth (needs token refresh), macOS.
+84-87), Google OAuth (needs token refresh).
 Windows (Henrik-3 process_finder.ts:36-55): ``language_server_windows_x64.exe`` / ``_arm.exe`` and
 ``agy.exe``; the same flags decide, and the hub file sits in %USERPROFILE%\\.gemini\\antigravity\\daemon
 (os.homedir() there, platform_strategies.ts:14-40). UNVERIFIED on a real Windows install.
@@ -88,6 +91,8 @@ SESSION = frozenset({'session', '5h', '5-hour', 'five hour', 'five-hour'})
 
 
 def _config_home():
+    if sys.platform == 'darwin':
+        return os.path.join(os.path.expanduser('~'), 'Library', 'Application Support')
     if sys.platform == 'win32':
         value = os.environ.get('APPDATA', '')
         return value if os.path.isabs(value) else os.path.join(os.path.expanduser('~'), 'AppData', 'Roaming')
@@ -165,6 +170,14 @@ def _hub_file(path):
         os.close(handle)
 
 
+def _app_server(argv):
+    """The Antigravity app's own language server (not the IDE extension's, not agy): only it may get
+    its token from the environment (CodexBar docs/antigravity.md:276-284)."""
+    base = argv[0].replace('\\', '/').rsplit('/', 1)[-1].lower()
+    _, app_dir = _codeium.flag(argv, '--app_data_dir')
+    return base != 'agy' and not base.startswith('agy.') and (app_dir or '').lower() != 'antigravity-ide'
+
+
 def servers():
     """(any Antigravity server of this user seen, usable servers, reasons the others are not)."""
     seen, usable, reasons = False, [], []
@@ -172,7 +185,7 @@ def servers():
         if _codeium.product(argv) != 'antigravity':
             continue
         seen = True
-        token = _codeium.argv_token(argv) or hub_token(pid, argv)
+        token = _codeium.argv_token(argv) or hub_token(pid, argv) or (_app_server(argv) and _codeium.env_token(pid, argv))
         if not token:
             reasons.append('token')
             continue
@@ -375,7 +388,7 @@ _PRIORITY = ('http', 'network', 'unsupported', 'not_running')
 
 
 def _read():
-    if not (sys.platform.startswith('linux') or sys.platform == 'win32'):
+    if not (sys.platform.startswith('linux') or sys.platform in ('win32', 'darwin')):
         raise LimitError('unsupported', 'platform')
     seen, usable, reasons = servers()
     if not seen:
@@ -406,11 +419,12 @@ def read(options=None):
 PROVIDER = Provider(
     id='antigravity', name='Antigravity', kind='local', hosts=('127.0.0.1',), read=read, detect=detect,
     key_hint=("Asks the running Antigravity app's own language server on 127.0.0.1 for its quotas; the token "
-              "comes from that process (or its hub file in ~/.gemini/antigravity/daemon). Nothing is sent "
+              "comes from that process (its arguments; on macOS the one variable that carries it; or its hub file in "
+              "~/.gemini/antigravity/daemon). Nothing is sent "
               "off this machine."),
     verified=False,
     notes=('Per-model-family quotas (5-hour and weekly) and per-model quotas while the Antigravity app runs; '
-           'when it is closed the last numbers stay, marked stale. Linux and Windows. Model quotas are never '
-           'treated as the plan-wide 5-hour/weekly window. Hub token file and current Linux process '
-           'layout are unverified.'),
+           'when it is closed the last numbers stay, marked stale. Linux, Windows and macOS. Model quotas '
+           'are never treated as the plan-wide 5-hour/weekly window. Hub token file, current Linux process '
+           'layout and the Windows and macOS readers are unverified against a real Antigravity.'),
 )

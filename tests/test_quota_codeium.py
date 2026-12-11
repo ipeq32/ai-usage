@@ -28,7 +28,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from ai_usage.limits import LimitError
-from ai_usage.quota import _codeium, antigravity, providers, windsurf
+from ai_usage.quota import _codeium, _macproc, antigravity, providers, windsurf
 
 NOW = time.time()
 TOKEN = 'SECRET-csrf-0f9e8d7c'
@@ -368,7 +368,7 @@ class NotRunningTests(CodeiumCase):
 
     def test_other_platforms_are_unsupported(self):
         self.running()
-        for platform in ('darwin', 'freebsd14'):
+        for platform in ('freebsd14', 'sunos5'):
             with patch.object(antigravity, 'sys', types.SimpleNamespace(platform=platform)):
                 self.fails(antigravity, 'unsupported', TOKEN)
         self.assertEqual(self.loop.calls, [])
@@ -821,4 +821,125 @@ class WindowsTests(CodeiumCase):
         with patch.dict(os.environ, {'APPDATA': str(self.home / 'Roaming')}):
             self.assertFalse(antigravity.detect())
             (self.home / 'Roaming/Antigravity').mkdir(parents=True)
+            self.assertTrue(antigravity.detect())
+
+
+# macOS ------------------------------------------------------------------------------------------------------
+
+MAC_SERVER = '/Applications/Antigravity.app/Contents/Resources/app/extensions/antigravity/bin/language_server_macos_arm'
+ENV_TOKEN = 'SECRET-env-1a2b3c4d'
+
+
+def procargs(argv, env=(), exe=None, pad=3):
+    """A KERN_PROCARGS2 block as macOS lays it out."""
+    exe = (exe or argv[0]).encode()
+    body = struct.pack('<i', len(argv)) + exe + b'\0' * (1 + pad)
+    body += b''.join(item.encode() + b'\0' for item in argv)
+    body += b''.join(item.encode() + b'\0' for item in env)
+    return body + b'\0' + b'ptr_munge=xyz\0'
+
+
+class MacBlockTests(unittest.TestCase):
+    """The parsers of _macproc, against blocks and records built the way the kernel lays them out."""
+
+    def test_argv_and_only_the_token_variable_are_taken(self):
+        argv = (MAC_SERVER, '--app_data_dir', 'antigravity', '--workspace', 'a b')
+        raw = procargs(argv, ('HOME=/Users/u', 'ANTIGRAVITY_SERVER_CSRF_TOKEN=' + ENV_TOKEN, 'OTHER_TOKEN=nope'))
+        self.assertEqual(_macproc.parse_procargs(raw), (argv, None))
+        self.assertEqual(_macproc.parse_procargs(raw, want_token=True), (argv, ENV_TOKEN))
+
+    def test_a_block_without_environment_has_no_token(self):
+        argv = (MAC_SERVER, '--app_data_dir', 'antigravity')
+        raw = struct.pack('<i', len(argv)) + MAC_SERVER.encode() + b'\0\0' + b''.join(a.encode() + b'\0' for a in argv)
+        self.assertEqual(_macproc.parse_procargs(raw, want_token=True), (argv, None))
+
+    def test_the_variable_after_the_environment_ends_is_ignored(self):
+        argv = (MAC_SERVER,)
+        raw = procargs(argv, ('HOME=/Users/u',)) + b'ANTIGRAVITY_SERVER_CSRF_TOKEN=' + ENV_TOKEN.encode() + b'\0'
+        self.assertEqual(_macproc.parse_procargs(raw, want_token=True), (argv, None))
+
+    def test_malformed_blocks_give_nothing(self):
+        for raw in (b'', b'\x01\x00', struct.pack('<i', 5) + b'/x\0a\0', struct.pack('<i', -1) + b'/x\0',
+                    struct.pack('<i', 1) + b'/x\0\xff\xfe\0'):
+            self.assertEqual(_macproc.parse_procargs(raw, want_token=True), (None, None), raw)
+
+    @staticmethod
+    def record(kind=2, state=1, port=43123, v6=False, address='127.0.0.1'):
+        raw = bytearray(1024)
+        struct.pack_into('<i', raw, _macproc._SOI_KIND, kind)
+        struct.pack_into('<i', raw, _macproc._TCP_STATE, state)
+        struct.pack_into('<I', raw, _macproc._LPORT, socket.htons(port))
+        raw[_macproc._VFLAG] = 0x2 if v6 else 0x1
+        if v6:
+            raw[_macproc._LADDR:_macproc._LADDR + 16] = socket.inet_pton(socket.AF_INET6, address)
+        else:
+            raw[_macproc._LADDR + 12:_macproc._LADDR + 16] = socket.inet_aton(address)
+        return bytes(raw)
+
+    def test_listening_tcp_records(self):
+        self.assertEqual(_macproc.parse_socket(self.record()), ('127.0.0.1', 43123))
+        self.assertEqual(_macproc.parse_socket(self.record(v6=True, address='::')), ('::', 43123))
+        self.assertIsNone(_macproc.parse_socket(self.record(state=4)))           # established
+        self.assertIsNone(_macproc.parse_socket(self.record(kind=3)))            # a unix socket
+        self.assertIsNone(_macproc.parse_socket(self.record()[:100]))
+
+
+class MacTests(CodeiumCase):
+    """The macOS branch with _macproc's answers standing in for libproc and sysctl (the real calls run
+    only on macOS, in .github/workflows/antigravity-mac.yml)."""
+
+    def setUp(self):
+        super().setUp()
+        self.procs, self.ports, self.env = [], {}, {}
+        fake = types.SimpleNamespace(
+            processes=lambda: list(self.procs),
+            owned=lambda pid: any(p == pid for p, _ in self.procs),
+            argv_of=lambda pid: next((a for p, a in self.procs if p == pid), None),
+            listening_ports=lambda pid: tuple(self.ports.get(pid, ())),
+            env_token=lambda pid, argv: self.env.get(pid))
+        for target, name, value in ((_codeium, 'MAC', True), (_codeium, '_macproc', fake),
+                                    (antigravity, 'sys', types.SimpleNamespace(platform='darwin'))):
+            patcher = patch.object(target, name, value, create=True)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        patcher = patch.object(_codeium, 'PROC', str(self.root / 'no-proc'))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_the_app_server_gets_its_token_from_the_environment(self):
+        self.procs = [(5150, (MAC_SERVER, '--app_data_dir', 'antigravity', '--extension_server_port', '43002'))]
+        self.ports = {5150: (43002,)}
+        self.env = {5150: ENV_TOKEN}
+        self.route({'GetUserStatus': (200, STATUS), 'RetrieveUserQuotaSummary': (200, SUMMARY)})
+        self.report(antigravity, ENV_TOKEN)
+        self.assertEqual({call['headers']['X-Codeium-Csrf-Token'] for call in self.loop.calls}, {ENV_TOKEN})
+
+    def test_the_argv_token_comes_first(self):
+        self.procs = [(5150, (MAC_SERVER, '--app_data_dir', 'antigravity', '--csrf_token', TOKEN))]
+        self.ports = {5150: (43002,)}
+        self.env = {5150: ENV_TOKEN}
+        self.route({'GetUserStatus': (200, STATUS), 'RetrieveUserQuotaSummary': (200, SUMMARY)})
+        self.report(antigravity, TOKEN)
+        self.assertEqual({call['headers']['X-Codeium-Csrf-Token'] for call in self.loop.calls}, {TOKEN})
+
+    def test_ide_and_agy_servers_never_use_the_environment(self):
+        for argv in ((MAC_SERVER, '--app_data_dir', 'antigravity-ide'),
+                     ('/Applications/Antigravity.app/Contents/Resources/bin/agy', '--hub', '--app_data_dir=antigravity')):
+            self.procs = [(5150, argv)]
+            self.ports = {5150: (43002,)}
+            self.env = {5150: ENV_TOKEN}
+            self.fails(antigravity, 'unsupported', ENV_TOKEN)
+        self.assertEqual(self.loop.calls, [])
+
+    def test_a_malformed_environment_token_is_refused(self):
+        self.procs = [(5150, (MAC_SERVER, '--app_data_dir', 'antigravity'))]
+        self.ports = {5150: (43002,)}
+        self.env = {5150: 'short'}
+        self.fails(antigravity, 'unsupported', ENV_TOKEN)
+        self.assertEqual(self.loop.calls, [])
+
+    def test_detect_looks_in_application_support(self):
+        with patch.object(antigravity.os.path, 'expanduser', lambda p: p.replace('~', str(self.home))):
+            self.assertFalse(antigravity.detect())
+            (self.home / 'Library/Application Support/Antigravity').mkdir(parents=True)
             self.assertTrue(antigravity.detect())
