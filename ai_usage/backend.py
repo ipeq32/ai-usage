@@ -137,6 +137,7 @@ class Backend(QObject):
         # new versions: see update.py. Off with sample data (demo, smoke).
         self.update_state = {'status': 'idle', 'current': __version__, 'kind': '', 'page': update.PAGE}
         self._update_info = None
+        self._update_failed = None       # a source update that could not be installed (report_update)
         self._update_done.connect(self._apply_update)
         self.update_timer = QTimer(self)
         self.update_timer.timeout.connect(lambda: self.check_update(manual=False))
@@ -146,6 +147,7 @@ class Backend(QObject):
         if not demo:
             # tests serve a newer version locally and need not wait a minute
             self.update_first.start(3000 if os.environ.get('AI_USAGE_UPDATE_FEED') else 60_000)
+            QTimer.singleShot(2000, self.report_update)   # before the first check
         self._limits_done.connect(self._apply_limits)
         self._tokens_done.connect(self._apply_tokens)
         self._omni_done.connect(self._apply_omni)
@@ -899,6 +901,23 @@ class Backend(QObject):
             update.log(line)
         self.publish()
 
+    def report_update(self):
+        """A source update ran while the app was closed (update.install_source): say how it went."""
+        result = update.take_result()
+        if not result:
+            return
+        update.log('result ' + ' '.join(result) + f' (running {__version__})')
+        if result[0] == 'failed':
+            self._update_failed = result[1]
+            self.set_update(status='error', error='rolledback', detail=f'install.sh: {result[2] if len(result) > 2 else "?"}')
+            text = self.t('notify.updateFailed', result[1])
+        elif result[1] == __version__:
+            text = self.t('notify.updatedWidget' if self.service_mode or self.plasmoid else 'notify.updated', result[1])
+        else:
+            return
+        if self.on_notify:
+            self.on_notify(self.t('notify.title'), text, False)
+
     def start_updates(self):
         self.update_state['kind'] = update.kind(service=self.service_mode or self.plasmoid)
         if self.cfg.get('update_check', True):
@@ -955,7 +974,7 @@ class Backend(QObject):
                 update.install(kind, file, item)
                 self._update_done.emit({'installed': True})
             except Exception as error:
-                if kind in ('mac', 'windows') and folder is not None:
+                if kind in ('mac', 'windows', 'source') and folder is not None:
                     import shutil
                     shutil.rmtree(folder, ignore_errors=True)
                 self._update_done.emit({'error': error if isinstance(error, update.UpdateError)
@@ -991,5 +1010,6 @@ class Backend(QObject):
                 self.save()
                 if self.on_notify:
                     self.on_notify(self.t('notify.title'), self.t('notify.update', version), False)
-            if os.environ.get('AI_USAGE_UPDATE_FEED') and os.environ.get('AI_USAGE_UPDATE_AUTO') == '1':
-                self.installUpdate()      # tests only: the button, pressed for them
+            if os.environ.get('AI_USAGE_UPDATE_FEED') and os.environ.get('AI_USAGE_UPDATE_AUTO') == '1' \
+                    and version != self._update_failed:
+                self.installUpdate()      # tests only: the button, pressed for them (not again after a failure)

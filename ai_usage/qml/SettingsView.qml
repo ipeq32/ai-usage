@@ -17,11 +17,11 @@ Item {
     readonly property var upd: s.update || ({})
     function updateLine() {
         var u = upd, st = u.status || "idle"
-        if (u.kind === "source" && st === "available") return I18n.t("upd.available", u.version) + " · " + I18n.t("upd.source")
+        if (u.kind === "source" && st === "available" && !u.installable) return I18n.t("upd.available", u.version) + " · " + I18n.t("upd.source")
         if (st === "checking") return I18n.t("upd.checking")
         if (st === "none") return I18n.t("upd.none", u.current || "")
         if (st === "downloading") return I18n.t("upd.downloading", u.percent || 0)
-        if (st === "installing") return I18n.t("upd.installing")
+        if (st === "installing") return I18n.t(u.kind === "source" ? "upd.installingSource" : "upd.installing")
         if (st === "error") return I18n.t("upd.err." + (u.error || "failed")) + (u.detail ? " (" + u.detail + ")" : "")
         if (st === "available")
             return I18n.t("upd.available", u.version) + (u.installable ? (u.kind === "deb" ? " · " + I18n.t("upd.deb") : "") : " · " + I18n.t("upd.manual"))

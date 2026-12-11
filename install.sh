@@ -4,6 +4,8 @@
 #   ./install.sh --no-autostart  install without the login item
 #   ./install.sh --uninstall     remove the app; your data folder is kept
 #   ./install.sh --no-plasma     on KDE Plasma, keep the tray icon instead of the panel widget
+#   ./install.sh --update        what the app runs to update itself: keeps the front end it has
+#                                (the panel widget if installed, else the tray), leaves the panel alone
 set -eu
 
 here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
@@ -15,14 +17,17 @@ bin_dir="$HOME/.local/bin"
 venv="$app_dir/venv"
 autostart=1
 plasma=1
+update=0
+widget=0
 action=install
 plasmoid_id=io.aiusage.plasmoid
 for arg in "$@"; do
     case "$arg" in
         --no-autostart) autostart=0 ;;
         --no-plasma) plasma=0 ;;
+        --update) update=1 ;;
         --uninstall) action=uninstall ;;
-        -h|--help) sed -n '2,6p' "$0"; exit 0 ;;
+        -h|--help) sed -n '2,8p' "$0"; exit 0 ;;
         *) echo "Bilinmeyen seçenek: $arg" >&2; exit 2 ;;
     esac
 done
@@ -48,6 +53,10 @@ plasma_script() {
 
 plasma_session() {
     case ":${XDG_CURRENT_DESKTOP:-}:" in *:KDE:*) return 0 ;; *) return 1 ;; esac
+}
+
+start_tray() {
+    nohup "$venv/bin/ai-usage" --tray >/dev/null 2>&1 &
 }
 
 reload_bus() {   # dbus-broker only notices added or removed service files on a reload
@@ -101,13 +110,30 @@ fi
 echo "Python: $python"
 # build from a clean copy so stale build/ folders can never leak old files into the install
 src=$(mktemp -d)
-trap 'rm -rf "$src"' EXIT
+# The installed venv waits beside the new one (venv.old) until the new one works; if anything
+# fails it is put back, so a failed install or update leaves the previous version working.
+# (A venv only works at the path it was made at: the old one goes back to the same place.)
+installed=0
+finish() {
+    rc=$?
+    rm -rf "$src"
+    if [ "$installed" = 0 ] && [ -d "$venv.old" ]; then
+        rm -rf "$venv"
+        mv "$venv.old" "$venv"
+        echo "Kurulum yarıda kaldı; önceki sürüm geri kondu." >&2
+        [ "$update" = 1 ] && [ "$widget" = 0 ] && start_tray
+    fi
+    exit "$rc"
+}
+trap finish EXIT
+trap 'exit 143' HUP INT TERM
 cp -R "$here/ai_usage" "$here/pyproject.toml" "$here/README.md" "$src/"
 [ -d "$here/plasmoid" ] && cp -R "$here/plasmoid" "$src/"
 find "$src" -name __pycache__ -prune -exec rm -rf {} +
 pkill -f -- "$venv/bin/ai-usage" 2>/dev/null || true   # an older copy that is running
 pkill -f -- "$venv/bin/python" 2>/dev/null || true
-rm -rf "$venv"
+rm -rf "$venv.old"
+[ -d "$venv" ] && mv "$venv" "$venv.old"
 mkdir -p "$app_dir"
 if [ "$system_qt" = 1 ]; then
     echo "Sistemdeki PySide6 kullanılacak."
@@ -119,13 +145,23 @@ else
     "$venv/bin/python" -m pip install --quiet --disable-pip-version-check "$src"
 fi
 "$venv/bin/python" -c 'import ai_usage.gui' >/dev/null
+# a copy the session bus started from the old venv while this one was being built
+pkill -f -- "$venv/bin/ai-usage" 2>/dev/null || true
 
 mkdir -p "$bin_dir"
 ln -sf "$venv/bin/ai-usage" "$bin_dir/ai-usage"
 ln -sf "$venv/bin/ai-usage-cli" "$bin_dir/ai-usage-cli"
 
-widget=0
-if [ "$plasma" = 1 ] && [ "$plasma_ok" = 1 ] && plasma_session && [ -d "$src/plasmoid" ]; then
+# an update keeps the front end there is (the bus-started service may not see the desktop's name)
+if [ "$update" = 1 ]; then
+    want_widget=0
+    [ "$plasma_ok" = 1 ] && kpackagetool6 -t Plasma/Applet -s "$plasmoid_id" >/dev/null 2>&1 && want_widget=1
+elif [ "$plasma" = 1 ] && [ "$plasma_ok" = 1 ] && plasma_session; then
+    want_widget=1
+else
+    want_widget=0
+fi
+if [ "$want_widget" = 1 ] && [ -d "$src/plasmoid" ]; then
     # the widget carries its own copy of the shared views
     mkdir -p "$src/plasmoid/contents/ui/app"
     cp "$src/ai_usage/qml/"* "$src/plasmoid/contents/ui/app/"
@@ -147,7 +183,7 @@ if [ "$plasma" = 1 ] && [ "$plasma_ok" = 1 ] && plasma_session && [ -d "$src/pla
     reload_bus
     echo "Plasma bileşeni kuruldu ($plasmoid_id)."
 else
-    [ "$plasma" = 0 ] && remove_widget    # --no-plasma after an earlier widget install
+    [ "$plasma" = 0 ] && [ "$update" = 0 ] && remove_widget    # --no-plasma after an earlier widget install
     if [ "$autostart" = 1 ]; then
         "$venv/bin/ai-usage-cli" install
     else
@@ -155,13 +191,17 @@ else
     fi
     reload_bus
 fi
+installed=1
+rm -rf "$venv.old"
 
 case ":$PATH:" in
     *":$bin_dir:"*) ;;
     *) echo "Not: $bin_dir PATH içinde değil; komutları tam yoluyla çalıştırın ya da PATH'e ekleyin." ;;
 esac
 echo "Kuruldu. Başlatmak için: ai-usage   (komut satırı: ai-usage-cli status)"
-if [ "$widget" = 1 ]; then
+if [ "$widget" = 1 ] && [ "$update" = 1 ]; then
+    echo "Bileşen güncellendi. Yeni görünümü oturumu yeniden açınca gelir."
+elif [ "$widget" = 1 ]; then
     # put the widget on the panel that holds the system tray, just before the tray (once)
     added=$(plasma_script "
         const panel = panels().find(p => p.widgets().some(w => w.type === 'org.kde.plasma.systemtray'));
@@ -182,7 +222,7 @@ if [ "$widget" = 1 ]; then
             fi ;;
         *) echo "Bileşeni panele eklemek için: panele sağ tık → Bileşen ekle → \"AI Usage\"." ;;
     esac
-elif [ "$(uname -s)" != Darwin ] && [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]; then
-    nohup "$venv/bin/ai-usage" --tray >/dev/null 2>&1 &
+elif [ "$update" = 1 ] || { [ "$(uname -s)" != Darwin ] && [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]; }; then
+    start_tray
     echo "Tepside başlatıldı."
 fi

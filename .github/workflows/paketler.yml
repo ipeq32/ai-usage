@@ -227,6 +227,8 @@ jobs:
       - uses: actions/checkout@v4
         with:
           path: src
+      # the source, for installs made with install.sh: the app unpacks it and runs install.sh --update
+      - run: git -C src archive --format=tar.gz --prefix="ai-usage-${GITHUB_REF_NAME#v}/" -o "$PWD/out/AI-Usage-${GITHUB_REF_NAME#v}-source.tar.gz" HEAD
       # what the apps read to update themselves (ai_usage/update.py): the version, and each
       # package's name, size and SHA-256 (only the packages that were really built)
       - run: python3 src/packaging/update_json.py out "${GITHUB_REF_NAME#v}"

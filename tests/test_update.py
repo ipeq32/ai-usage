@@ -161,6 +161,105 @@ class AppImage(unittest.TestCase):
             self.assertGreaterEqual(float(marker.read_text()), begun + 1.4)
 
 
+class SourceInstall(unittest.TestCase):
+    """A source install (install.sh): found by its venv, the release's source archive unpacked
+    safely, and the helper that runs install.sh --update once the app has ended."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+
+    def archive(self, name, files, extra=None):
+        import io
+        import tarfile
+        path = self.root / name
+        with tarfile.open(path, 'w:gz') as tar:
+            for member, body in files.items():
+                data = body.encode()
+                info = tarfile.TarInfo(member)
+                info.size = len(data)
+                tar.addfile(info, io.BytesIO(data))
+            for info in extra or []:
+                tar.addfile(info)
+        return path
+
+    def test_only_an_install_sh_venv_counts(self):
+        venv = self.root / 'share/ai-usage-app/venv'
+        with patch.object(sys, 'prefix', str(venv)):
+            self.assertEqual(update.script_install(), venv.parent)
+            self.assertEqual(update.asset('source'), 'source')
+        with patch.object(sys, 'prefix', str(self.root / 'checkout/.venv')):
+            self.assertIsNone(update.script_install())
+            self.assertIsNone(update.asset('source'))   # a checkout: only the release page
+        with patch.object(update.autostart, 'frozen', lambda: True), patch.object(sys, 'prefix', str(venv)):
+            self.assertIsNone(update.script_install())
+
+    def test_the_archive_is_unpacked_inside_its_folder(self):
+        import tarfile
+        link = tarfile.TarInfo('ai-usage-9.9.9/link')
+        link.type, link.linkname = tarfile.SYMTYPE, '/etc/passwd'
+        good = self.archive('good.tar.gz', {'ai-usage-9.9.9/install.sh': 'echo hi', 'ai-usage-9.9.9/ai_usage/__init__.py': ''}, [link])
+        src = update.extract_source(good, self.root / 'out')
+        self.assertEqual(src, self.root / 'out/ai-usage-9.9.9')
+        self.assertTrue((src / 'install.sh').is_file())
+        self.assertFalse((src / 'link').exists() or (src / 'link').is_symlink())   # not a plain file: left out
+        bad = self.archive('bad.tar.gz', {'ai-usage-9.9.9/install.sh': '', '../evil': 'x'})
+        with self.assertRaises(update.UpdateError):
+            update.extract_source(bad, self.root / 'out2')
+        self.assertFalse((self.root / 'evil').exists())
+        empty = self.archive('empty.tar.gz', {'ai-usage-9.9.9/README.md': ''})
+        with self.assertRaises(update.UpdateError):
+            update.extract_source(empty, self.root / 'out3')
+
+    def test_the_helper_gets_no_venv_path_on_its_command_line(self):
+        venv = self.root / 'share/ai-usage-app/venv'
+        work = self.root / 'ai-usage-update-x'
+        work.mkdir()
+        archive = self.archive('ai-usage-update-x/AI-Usage-9.9.9-source.tar.gz',
+                               {'ai-usage-9.9.9/install.sh': '', 'ai-usage-9.9.9/ai_usage/__init__.py': ''})
+        calls = []
+        with patch.object(sys, 'prefix', str(venv)), patch.object(update.autostart, 'enabled', lambda: False), \
+                patch.object(update, '_detached_posix', lambda *a: calls.append(a)), \
+                patch.object(update, 'log_file', lambda: self.root / 'data/update.log'), \
+                patch.object(update, 'result_file', lambda: self.root / 'data/update-result'):
+            update.install(update.kind(), archive, {'name': archive.name})
+        script, args, env = calls[0]
+        self.assertEqual(args, [os.getpid(), '--update', '--no-autostart'])   # the login item stays off
+        self.assertNotIn(str(venv), script + ' '.join(map(str, args)))
+        self.assertEqual(env['AIU_SRC'], str(work / 'src/ai-usage-9.9.9'))
+        self.assertEqual((env['AIU_WORK'], env['AIU_VERSION']), (str(work), '9.9.9'))
+        if sys.platform != 'darwin':
+            self.assertEqual(env['XDG_DATA_HOME'], str(venv.parent.parent))
+
+    def run_helper(self, install_sh):
+        """SOURCE_HELPER for real, with a stand-in install.sh, after a process that has ended."""
+        work = self.root / 'work'
+        src = work / 'src/ai-usage-9.9.9'
+        src.mkdir(parents=True)
+        (src / 'install.sh').write_text(install_sh)
+        gone = subprocess.Popen(['true'])
+        gone.wait()
+        env = {**os.environ, 'AIU_SRC': str(src), 'AIU_WORK': str(work), 'AIU_LOG': str(self.root / 'update.log'),
+               'AIU_RESULT': str(self.root / 'update-result'), 'AIU_VERSION': '9.9.9'}
+        subprocess.run(['/bin/sh', '-c', update.SOURCE_HELPER, 'sh', str(gone.pid), '--update'], env=env, timeout=60, check=True)
+        return work
+
+    def test_the_helper_runs_install_sh_and_leaves_the_result(self):
+        work = self.run_helper('echo "args: $*"; exit 0\n')
+        self.assertEqual((self.root / 'update-result').read_text().split(), ['ok', '9.9.9'])
+        self.assertIn('args: --update', (self.root / 'update.log').read_text())
+        self.assertFalse(work.exists())
+        with patch.object(update, 'result_file', lambda: self.root / 'update-result'):
+            self.assertEqual(update.take_result(), ('ok', '9.9.9'))
+            self.assertIsNone(update.take_result())     # once
+
+    def test_a_failed_install_sh_is_reported(self):
+        self.run_helper('echo "pip failed" >&2; exit 1\n')
+        self.assertEqual((self.root / 'update-result').read_text().split(), ['failed', '9.9.9', '1'])
+        self.assertIn('pip failed', (self.root / 'update.log').read_text())
+
+
 class Environment(unittest.TestCase):
     def test_what_a_started_program_gets(self):
         base = {'LD_LIBRARY_PATH': '/opt/ai-usage/_internal', 'LD_LIBRARY_PATH_ORIG': '/usr/local/lib',
@@ -313,6 +412,25 @@ class BackendFlow(unittest.TestCase):
             with patch.object(update, 'download', side_effect=AssertionError):
                 b.installUpdate()
             self.assertEqual(opened, [update.PAGE])
+
+    def test_a_failed_source_update_is_reported_once(self):
+        from ai_usage import backend as module
+        from ai_usage.demo import DemoService
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        b = module.Backend(DemoService(Path(tmp.name)), demo=False)
+        b.timer.stop()
+        b.update_first.stop()
+        told = []
+        b.on_notify = lambda title, text, critical: told.append(text)
+        with patch.object(update, 'take_result', lambda: ('failed', '9.9.9', '1')):
+            b.report_update()
+        self.assertEqual((b.update_state['status'], b.update_state['error']), ('error', 'rolledback'))
+        self.assertEqual(b._update_failed, '9.9.9')
+        self.assertIn('9.9.9', told[0])
+        with patch.object(update, 'take_result', lambda: ('ok', module.__version__)):
+            b.report_update()
+        self.assertIn(module.__version__, told[1])
 
     def test_sample_data_never_checks(self):
         from ai_usage.backend import Backend

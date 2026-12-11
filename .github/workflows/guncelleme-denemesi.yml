@@ -2,7 +2,9 @@
 # (AI_USAGE_UPDATE_FEED), and AI_USAGE_UPDATE_AUTO=1 presses "Update" as soon as the check finds
 # it. Each job checks that 1.4.81 is installed and running, the old process is gone, the settings
 # survived, and (Windows) a login item the user had turned off stays off. linux-deb-refused: the
-# admin password is refused, so 1.4.80 keeps running and says why. Nothing here touches a release.
+# admin password is refused, so 1.4.80 keeps running and says why. linux-source: a source install
+# (install.sh) updates from the release's source archive, and a 1.4.82 whose install fails leaves
+# 1.4.81 in place and running. Nothing here touches a release.
 name: Güncelleme denemesi
 
 on:
@@ -57,6 +59,57 @@ jobs:
           path: |
             feed
             old
+
+  linux-source:
+    if: ${{ contains(fromJSON('["all", "linux"]'), inputs.only || 'all') }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends python3-venv $QT_LIBS
+      - name: Install 1.4.80 with install.sh, it updates itself to 1.4.81; 1.4.82 fails and 1.4.81 stays
+        run: |
+          app="$HOME/.local/share/ai-usage-app/venv/bin/ai-usage"
+          data="$HOME/.local/share/ai-usage"; log="$data/update.log"
+          mkdir -p feed "$data"; echo '{"refresh": 300}' > "$data/settings.json"
+          # the release's source archives (as git archive makes them: one top folder); 1.4.82's
+          # pyproject.toml cannot be read, so pip fails half-way through its install
+          for v in 1.4.81 1.4.82; do
+            python3 .github/guncelleme/surum.py $v
+            cp pyproject.toml "$RUNNER_TEMP/pyproject.toml"
+            [ $v = 1.4.82 ] && printf '\n[broken\n' >> pyproject.toml
+            git ls-files -z | tar --null -T - --transform "s,^,ai-usage-$v/," -czf feed/AI-Usage-$v-source.tar.gz
+            cp "$RUNNER_TEMP/pyproject.toml" pyproject.toml
+          done
+          python3 .github/guncelleme/surum.py 1.4.80
+          python3 packaging/update_json.py feed 1.4.81
+          (cd feed && exec python3 -m http.server 8123 --bind 127.0.0.1 >/dev/null 2>&1) & server=$!
+          for i in $(seq 20); do curl -fs "$AI_USAGE_UPDATE_FEED" >/dev/null && break; sleep 0.5; done
+          Xvfb :99 -screen 0 1280x800x24 >/dev/null 2>&1 & export DISPLAY=:99; sleep 1
+          running() { pgrep -f 'ai-usage-app/venv/bin/ai-usage --tray' | head -1; }
+          installing() { pgrep -f 'install.sh --update' >/dev/null; }
+          sh install.sh --no-autostart          # starts 1.4.80 in the tray; it finds 1.4.81 and updates itself
+          for i in $(seq 30); do old=$(running); [ -n "$old" ] && break; sleep 1; done
+          echo "1.4.80: process $old"
+          for i in $(seq 200); do grep -q 'result ok 1.4.81' "$log" 2>/dev/null && break; sleep 2; done
+          new=$(running)
+          echo "after: $("$app" --version), process $new, old still there: $(kill -0 "$old" 2>/dev/null && echo yes || echo no)"
+          cat "$log"
+          [ "$("$app" --version)" = 'ai-usage 1.4.81' ] && [ -n "$new" ] && [ "$new" != "$old" ] && ! kill -0 "$old" 2>/dev/null \
+            && grep -q 'result ok 1.4.81 (running 1.4.81)' "$log" && grep -q '"refresh": 300' "$data/settings.json" \
+            && [ ! -e ~/.config/autostart/io.aiusage.Tray.desktop ] && [ ! -e ~/.local/share/ai-usage-app/venv.old ] || exit 1
+          # 1.4.82: its install fails; 1.4.81 comes back and runs, and does not try 1.4.82 again by itself
+          python3 packaging/update_json.py feed 1.4.82
+          kill "$new"; sleep 2
+          nohup "$app" --tray >/dev/null 2>&1 &
+          for i in $(seq 200); do grep -q 'result failed 1.4.82' "$log" 2>/dev/null && break; sleep 2; done
+          sleep 15
+          back=$(running)
+          echo "after the failed update: $("$app" --version), process $back, installing: $(installing && echo yes || echo no)"
+          cat "$log"
+          [ "$("$app" --version)" = 'ai-usage 1.4.81' ] && [ -n "$back" ] && ! installing \
+            && grep -q 'result failed 1.4.82 1 (running 1.4.81)' "$log" && [ "$(grep -c 'install.sh exit code' "$log")" = 2 ] \
+            && [ ! -e ~/.local/share/ai-usage-app/venv.old ] || exit 1
+          kill "$back" "$server"
 
   linux-appimage:
     needs: linux-build

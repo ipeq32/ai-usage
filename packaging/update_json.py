@@ -11,7 +11,8 @@ import sys
 from pathlib import Path
 
 KINDS = (('-win-x64.exe', 'windows'), ('-mac-arm64.dmg', 'mac-arm64'), ('-mac-x64.dmg', 'mac-x64'),
-         ('-linux-x86_64.AppImage', 'appimage'), ('-linux-amd64.deb', 'deb'), ('-linux-x86_64.rpm', 'rpm'))
+         ('-linux-x86_64.AppImage', 'appimage'), ('-linux-amd64.deb', 'deb'), ('-linux-x86_64.rpm', 'rpm'),
+         ('-source.tar.gz', 'source'))
 
 
 def main(folder, version):

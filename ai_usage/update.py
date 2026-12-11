@@ -8,8 +8,12 @@ kind of install, checks size and SHA-256, and puts it in place:
 - mac:      the .dmg's app replaces this one once the app has quit; then the app again
 - appimage: the new AppImage replaces this file; then the app again
 - deb:      dpkg -i through pkexec (the desktop asks for the admin password); then the app again
-- manual:   anything else (an .rpm, a copy on a read-only disk, the Plasma service): the release page
-- source:   a source install (install.sh): the release page and the command that updates it
+- source:   a source install made by install.sh: the release's source archive is unpacked and its
+            install.sh --update runs once the app has quit (the old venv comes back if it fails);
+            then the app again, or the Plasma widget starts the new service. A run from a checkout
+            (not installed) only gets the release page.
+- manual:   anything else (an .rpm, a copy on a read-only disk, the packaged Plasma service): the
+            release page
 
 The app comes back with --tray. A new copy started while the old one still runs would find it
 (single instance) and quit, so every helper waits for the old process to end first.
@@ -96,7 +100,19 @@ def kind(service=False):
     return 'manual'   # .rpm: not tried on a real system yet
 
 
+def script_install():
+    """A source install made by install.sh: its folder (…/ai-usage-app, which holds the venv this
+    program runs from), else None."""
+    if autostart.frozen():
+        return None
+    prefix = Path(sys.prefix).resolve()
+    ok = prefix.name == 'venv' and prefix.parent.name == 'ai-usage-app' and prefix != Path(sys.base_prefix).resolve()
+    return prefix.parent if ok else None
+
+
 def asset(kind_):
+    if kind_ == 'source':
+        return 'source' if script_install() else None
     if kind_ == 'mac':
         return 'mac-arm64' if platform.machine() == 'arm64' else 'mac-x64'
     return kind_ if kind_ in ('windows', 'appimage', 'deb') else None
@@ -212,11 +228,13 @@ def clean_env(relaunch=False):
     return env
 
 
-def _detached_posix(script, args):
+def _detached_posix(script, args, extra_env=None):
     """sh -c script, in a session of its own, outliving this process. Python closes every other
     file descriptor in the child (close_fds), so nothing of this process (an AppImage's mount,
     sockets) stays open in it."""
-    subprocess.Popen(['/bin/sh', '-c', script, 'sh', *map(str, args)], cwd='/', env=clean_env(relaunch=True),
+    env = clean_env(relaunch=True)
+    env.update(extra_env or {})
+    subprocess.Popen(['/bin/sh', '-c', script, 'sh', *map(str, args)], cwd='/', env=env,
                      stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                      start_new_session=True, close_fds=True)
 
@@ -281,6 +299,78 @@ def install_mac(dmg):
     _detached_posix(script, [os.getpid(), app, work])
 
 
+def extract_source(archive, folder):
+    """The release's source archive (git archive: one top folder) into folder; returns the folder
+    that holds install.sh. Only plain files and folders are taken, and only inside folder."""
+    import tarfile
+    folder = Path(folder)
+    folder.mkdir(parents=True, exist_ok=True)
+    try:
+        with tarfile.open(archive, 'r:gz') as tar:
+            members = []
+            for member in tar.getmembers():
+                parts = Path(member.name).parts
+                if member.name.startswith(('/', '\\')) or '..' in parts or not parts:
+                    raise UpdateError('checksum', f'unsafe path in the archive: {member.name}')
+                if member.isfile() or member.isdir():
+                    members.append(member)
+            if hasattr(tarfile, 'data_filter'):
+                tar.extractall(folder, members=members, filter='data')
+            else:
+                tar.extractall(folder, members=members)
+    except (tarfile.TarError, OSError, EOFError) as error:
+        raise UpdateError('failed', error)
+    found = sorted(folder.glob('*/install.sh'))
+    if len(found) != 1 or not (found[0].parent / 'ai_usage').is_dir():
+        raise UpdateError('failed', 'the source archive has no install.sh')
+    return found[0].parent
+
+
+# once this process has ended: install.sh --update from the new source (it keeps the old venv
+# until the new one works, and puts it back if anything fails), its output in the update log,
+# and a line for the next start to report. Paths come in the environment: install.sh stops
+# running copies with `pkill -f <venv path>`, which must not match this script's own command line.
+SOURCE_HELPER = WAIT + (
+    'echo "[helper $(date +%H:%M:%S)] install.sh $*" >> "$AIU_LOG"; '
+    'limit=; command -v timeout >/dev/null 2>&1 && limit="timeout 1500"; '
+    '$limit /bin/sh "$AIU_SRC/install.sh" "$@" >> "$AIU_LOG" 2>&1; rc=$?; '
+    'echo "[helper $(date +%H:%M:%S)] install.sh exit code $rc" >> "$AIU_LOG"; '
+    'if [ "$rc" = 0 ]; then echo "ok $AIU_VERSION" > "$AIU_RESULT"; else echo "failed $AIU_VERSION $rc" > "$AIU_RESULT"; fi; '
+    'rm -rf "$AIU_WORK"')
+
+
+def install_source(archive, item):
+    home = script_install()
+    if home is None:
+        raise UpdateError('failed', 'not a source install')
+    src = extract_source(archive, archive.parent / 'src')
+    version = re.search(r'(\d+\.\d+\.\d+)', item['name'])
+    flags = ['--update'] + ([] if autostart.enabled() else ['--no-autostart'])
+    extra = {'AIU_SRC': str(src), 'AIU_WORK': str(archive.parent), 'AIU_LOG': str(log_file()),
+             'AIU_RESULT': str(result_file()), 'AIU_VERSION': version.group(1) if version else '?'}
+    if sys.platform != 'darwin':
+        extra['XDG_DATA_HOME'] = str(home.parent)    # where install.sh finds this install's venv
+    log_file().parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    _detached_posix(SOURCE_HELPER, [os.getpid(), *flags], extra)
+
+
+def result_file():
+    from .storage import data_dir
+    return data_dir() / 'update-result'
+
+
+def take_result():
+    """What the last source update left for this start: ('ok', version) or ('failed', version,
+    exit code), once; None when there is nothing."""
+    path = result_file()
+    try:
+        words = path.read_text(encoding='utf-8').split()
+    except OSError:
+        return None
+    path.unlink(missing_ok=True)
+    return tuple(words) if words and words[0] in ('ok', 'failed') and len(words) >= 2 else None
+
+
 def install_windows(setup):
     exe = Path(autostart.app_executable()).resolve()
     # the installer remembers the login item from the first install; what the app's own switch
@@ -336,6 +426,8 @@ def install(kind_, file, item):
         install_appimage(file, item)
     elif kind_ == 'deb':
         install_deb(file)
+    elif kind_ == 'source':
+        install_source(file, item)
     else:
         raise UpdateError('failed', f'no installer for {kind_}')
 
