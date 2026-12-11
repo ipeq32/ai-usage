@@ -306,17 +306,21 @@ def install_windows(setup):
     import base64
     import ctypes
     encoded = base64.b64encode(script.encode('utf-16-le')).decode()
-    flags = 0x00000008 | 0x00000200 | 0x08000000   # DETACHED_PROCESS, CREATE_NEW_PROCESS_GROUP, CREATE_NO_WINDOW
+    # a console of its own that is never shown (PowerShell needs one: started without, with
+    # DETACHED_PROCESS, it ended before its first line), in a process group of its own; a
+    # Windows child outlives its parent anyway
+    flags = 0x08000000 | 0x00000200   # CREATE_NO_WINDOW, CREATE_NEW_PROCESS_GROUP
+    out = open(Path(tempfile.gettempdir()) / 'ai-usage-helper.out', 'w', encoding='utf-8')
     # PyInstaller's DLL folder is passed on to children; PowerShell must load its own DLLs
     ctypes.windll.kernel32.SetDllDirectoryW(None)
     try:
         helper = subprocess.Popen(['powershell.exe', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
-                                   '-WindowStyle', 'Hidden', '-EncodedCommand', encoded],
+                                   '-EncodedCommand', encoded],
                                   creationflags=flags, env=clean_env(relaunch=True), cwd=tempfile.gettempdir(),
-                                  close_fds=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                                  stderr=subprocess.DEVNULL)
+                                  close_fds=True, stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT)
         log(f'helper started: powershell pid {helper.pid}')
     finally:
+        out.close()
         if getattr(sys, '_MEIPASS', None):
             ctypes.windll.kernel32.SetDllDirectoryW(sys._MEIPASS)
 
