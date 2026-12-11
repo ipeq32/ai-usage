@@ -111,6 +111,55 @@ jobs:
             && [ ! -e ~/.local/share/ai-usage-app/venv.old ] || exit 1
           kill "$back" "$server"
 
+  linux-source-plasma:
+    # The Plasma widget's set-up: the session bus starts the service when the widget calls it, and
+    # that service updates itself. No plasmashell here: kpackagetool6 is a stand-in that notes
+    # what it is asked, and the bus's environment has no desktop name (as a bus-started service
+    # may not), so the update must find the widget by itself and keep it.
+    if: ${{ contains(fromJSON('["all", "linux"]'), inputs.only || 'all') }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends python3-venv dbus libglib2.0-bin $QT_LIBS
+      - name: Stand-ins for Plasma (kpackagetool6, the QML module install.sh looks for)
+        run: |
+          sudo mkdir -p /usr/lib/qt6/qml/org/kde/plasma/workspace/dbus
+          printf '%s\n' '#!/bin/sh' 'echo "kpackagetool6 $*" >> "$HOME/kpackagetool6.log"' \
+            'case " $* " in *" -s "*) [ -e "$HOME/.widget" ] ;; *" -i "*|*" -u "*) touch "$HOME/.widget" ;; *" -r "*) rm -f "$HOME/.widget" ;; esac' \
+            | sudo tee /usr/local/bin/kpackagetool6 >/dev/null
+          sudo chmod +x /usr/local/bin/kpackagetool6
+      - name: Widget install of 1.4.80; its bus-started service updates itself to 1.4.81
+        run: |
+          python3 .github/guncelleme/surum.py 1.4.81
+          mkdir -p feed && git ls-files -z | tar --null -T - --transform "s,^,ai-usage-1.4.81/," -czf feed/AI-Usage-1.4.81-source.tar.gz
+          python3 .github/guncelleme/surum.py 1.4.80
+          python3 packaging/update_json.py feed 1.4.81
+          (cd feed && exec python3 -m http.server 8123 --bind 127.0.0.1 >/dev/null 2>&1) &
+          for i in $(seq 20); do curl -fs "$AI_USAGE_UPDATE_FEED" >/dev/null && break; sleep 0.5; done
+          cat > "$RUNNER_TEMP/plasma.sh" <<'SCRIPT'
+          set -u
+          app="$HOME/.local/share/ai-usage-app/venv/bin/ai-usage"
+          log="$HOME/.local/share/ai-usage/update.log"
+          call() { gdbus call --session --dest io.aiusage.Daemon --object-path /io/aiusage/Backend --method io.aiusage.Backend.State "" >/dev/null 2>&1; }
+          service() { pgrep -f 'ai-usage-app/venv/bin/ai-usage --service' | head -1; }
+          XDG_CURRENT_DESKTOP=KDE sh install.sh          # the widget set-up, with the login item for other desktops
+          [ -e "$HOME/.widget" ] && [ -z "$(pgrep -f 'ai-usage --tray')" ] || { echo 'not a widget install'; exit 1; }
+          for i in $(seq 30); do call && [ -n "$(service)" ] && break; sleep 1; done   # the widget's first call
+          old=$(service); new=''; echo "1.4.80 service: $old"
+          for i in $(seq 200); do grep -q 'install.sh exit code' "$log" 2>/dev/null && break; sleep 2; done
+          for i in $(seq 30); do call && new=$(service) && [ -n "$new" ] && [ "$new" != "$old" ] && break; sleep 1; done
+          for i in $(seq 30); do grep -q 'result ok' "$log" && break; sleep 1; done
+          echo "after: $("$app" --version), service $new, old still there: $(kill -0 "$old" 2>/dev/null && echo yes || echo no)"
+          cat "$log"; cat "$HOME/kpackagetool6.log"
+          [ "$("$app" --version)" = 'ai-usage 1.4.81' ] && [ -n "$new" ] && [ "$new" != "$old" ] \
+            && grep -q 'result ok 1.4.81 (running 1.4.81)' "$log" && grep -q 'install.sh exit code 0' "$log" \
+            && grep -q -- '-u .*plasmoid' "$HOME/kpackagetool6.log" && grep -q 'Bileşen güncellendi' "$log" \
+            && [ -z "$(pgrep -f 'ai-usage --tray')" ] && [ -e "$HOME/.local/share/dbus-1/services/io.aiusage.Daemon.service" ] \
+            && grep -q '^Exec=' "$HOME/.config/autostart/io.aiusage.Tray.desktop" && [ ! -e "$HOME/.local/share/ai-usage-app/venv.old" ] || exit 1
+          kill "$new"
+          SCRIPT
+          env -u XDG_CURRENT_DESKTOP dbus-run-session -- bash "$RUNNER_TEMP/plasma.sh"
+
   linux-appimage:
     needs: linux-build
     runs-on: ubuntu-latest
