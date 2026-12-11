@@ -290,7 +290,7 @@ def install_windows(setup):
     setup_log = Path(tempfile.gettempdir()) / 'ai-usage-setup.log'   # Inno Setup's own log
     script = '\n'.join([
         "$ErrorActionPreference = 'SilentlyContinue'",
-        f'$log = {quote(LOG_FILE)}',
+        f'$log = {quote(log_file())}',
         'function Note($text) { Add-Content -LiteralPath $log -Value ("[helper " + (Get-Date -Format HH:mm:ss) + "] " + $text) }',
         'Note "waiting for the app to end"',
         f'while (Get-Process -Id {os.getpid()}) {{ Start-Sleep -Milliseconds 300 }}',
@@ -340,12 +340,18 @@ def install(kind_, file, item):
         raise UpdateError('failed', f'no installer for {kind_}')
 
 
-LOG_FILE = Path(tempfile.gettempdir()) / 'ai-usage-update.log'
+def log_file():
+    """Windows: the user's own temporary folder, where the installer's helper writes too.
+    Elsewhere: the app's data folder (only this user can read it)."""
+    if os.name == 'nt':
+        return Path(tempfile.gettempdir()) / 'ai-usage-update.log'
+    from .storage import data_dir
+    return data_dir() / 'update.log'
 
 
 def log(text):
-    """One line on stderr and in LOG_FILE (a windowed Windows app has no stderr; the file is
-    where a failed update can be looked into, and where the update tests read)."""
+    """One line on stderr and in log_file() (a windowed Windows app has no stderr; the file is
+    where a failed update can be looked into, and where the Windows update test reads)."""
     line = f'[update {time.strftime("%H:%M:%S")}] {text}'
     if sys.stderr is not None:
         try:
@@ -353,9 +359,11 @@ def log(text):
         except (OSError, ValueError):
             pass
     try:
-        if LOG_FILE.exists() and LOG_FILE.stat().st_size > 200_000:
-            LOG_FILE.unlink()
-        with open(LOG_FILE, 'a', encoding='utf-8') as out:
+        path = log_file()
+        path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        if path.exists() and path.stat().st_size > 200_000:
+            path.unlink()
+        with open(path, 'a', encoding='utf-8') as out:
             out.write(line + '\n')
     except OSError:
         pass

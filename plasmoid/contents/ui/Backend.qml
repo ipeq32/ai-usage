@@ -117,6 +117,8 @@ QtObject {
     function setLocalQuota(id, on) { call("setLocalQuota", [id, on]) }
     function setAgentLogs(id, on) { call("setAgentLogs", [id, on]) }
     function openDataDir() { collapse(); call("openDataDir", []) }
+    function checkUpdate() { call("checkUpdate", []) }
+    function installUpdate() { collapse(); call("installUpdate", []) }   // from here it opens the download page
     function setupClaude() { collapse(); call("setupClaude", []) }
     function openWindow(tab) { collapse(); call("openWindow", [tab || "limits"]) }
     function closePanel() { collapse() }

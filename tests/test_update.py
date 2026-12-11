@@ -181,6 +181,37 @@ class Environment(unittest.TestCase):
             self.assertNotIn('LD_LIBRARY_PATH', update.clean_env())
 
 
+class EveryFrontEnd(unittest.TestCase):
+    """The views call backend.X(); three front ends must answer: the Backend itself, the window
+    client (RemoteBackend, over D-Bus) and the Plasma widget's shim (Backend.qml, over D-Bus)."""
+
+    def test_every_call_the_views_make_reaches_the_service(self):
+        import re
+        from ai_usage import bus
+        from ai_usage.backend import Backend
+        from ai_usage.remote import RemoteBackend
+        used = set()
+        for qml in (ROOT / 'ai_usage/qml').glob('*.qml'):
+            used |= set(re.findall(r'\bbackend\.([a-zA-Z]+)\(', qml.read_text(encoding='utf-8')))
+        shim = set(re.findall(r'function ([a-zA-Z]+)\(', (ROOT / 'plasmoid/contents/ui/Backend.qml').read_text(encoding='utf-8')))
+        for name in sorted(used):
+            self.assertTrue(hasattr(Backend, name), name)
+            self.assertTrue(hasattr(RemoteBackend, name), f'window client: {name}')
+            self.assertIn(name, shim, f'Plasma widget: {name}')
+        for name in ('checkUpdate', 'installUpdate'):
+            self.assertIn(name, used)
+            self.assertIn(name, bus.CALLS)
+
+    def test_the_bus_runs_the_update_calls(self):
+        from ai_usage import bus
+        calls = []
+        fake = type('B', (), {'checkUpdate': lambda self: calls.append('check'),
+                              'installUpdate': lambda self: calls.append('install')})()
+        self.assertEqual(bus.dispatch(fake, 'checkUpdate', '[]'), 'ok')
+        self.assertEqual(bus.dispatch(fake, 'installUpdate', '[]'), 'ok')
+        self.assertEqual(calls, ['check', 'install'])
+
+
 class BackendFlow(unittest.TestCase):
     def setUp(self):
         os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
@@ -260,6 +291,28 @@ class BackendFlow(unittest.TestCase):
                 b.installUpdate()
                 self.spin(lambda: b.update_state['status'] == 'error')
             self.assertEqual((b.update_state['error'], b.update_state['detail']), ('auth', 'pkexec exited with code 126'))
+
+    def test_a_source_install_opens_the_download_page(self):
+        from ai_usage import backend as module
+        from ai_usage.demo import DemoService
+        feed = Feed(version='9.9.9')
+        self.addCleanup(feed.close)
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        with patch.dict(os.environ, {'AI_USAGE_UPDATE_FEED': feed.url}):
+            b = module.Backend(DemoService(Path(tmp.name)), demo=False)
+            b.timer.stop()
+            b.update_first.stop()
+            self.addCleanup(b.update_timer.stop)
+            b.service_mode = True                 # the Plasma widget's service, on a source install
+            opened = []
+            b.on_open_url = opened.append
+            b.check_update(manual=True)
+            self.spin(lambda: b.update_state['status'] == 'available')
+            self.assertEqual((b.update_state['kind'], b.update_state['installable']), ('source', False))
+            with patch.object(update, 'download', side_effect=AssertionError):
+                b.installUpdate()
+            self.assertEqual(opened, [update.PAGE])
 
     def test_sample_data_never_checks(self):
         from ai_usage.backend import Backend
