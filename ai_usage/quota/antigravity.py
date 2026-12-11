@@ -1,7 +1,8 @@
 """Google Antigravity: the quotas the running Antigravity app's own language server reports on
 127.0.0.1, read-only. Nothing is started; with the app closed the reader says 'not_running' and the
-last good numbers stay on screen, marked stale. Linux only (see _codeium.py for the process, port
-and request rules).
+last good numbers stay on screen, marked stale. Linux and Windows (see _codeium.py and _winproc.py
+for the process, port and request rules); not macOS, where current hubs keep the token in the
+server's environment, which is not read.
 
 Sources (repo @ commit, file:lines, what each range shows):
 - CodexBar @ d4cbf118 (steipete/CodexBar), Sources/CodexBarCore/Providers/Antigravity/:
@@ -63,7 +64,10 @@ UNVERIFIED (nothing could be tried here; Antigravity is not installed):
   The row is skipped.
 - Units of prompt/flow credits (shown as reported) and of ``availableCredits``.
 Not supported: the tokenless ``agy`` CLI server (1.2.2+ rejects tokenless requests, docs/antigravity.md
-84-87), Google OAuth (needs token refresh), macOS and Windows.
+84-87), Google OAuth (needs token refresh), macOS.
+Windows (Henrik-3 process_finder.ts:36-55): ``language_server_windows_x64.exe`` / ``_arm.exe`` and
+``agy.exe``; the same flags decide, and the hub file sits in %USERPROFILE%\\.gemini\\antigravity\\daemon
+(os.homedir() there, platform_strategies.ts:14-40). UNVERIFIED on a real Windows install.
 """
 
 import json
@@ -84,6 +88,9 @@ SESSION = frozenset({'session', '5h', '5-hour', 'five hour', 'five-hour'})
 
 
 def _config_home():
+    if sys.platform == 'win32':
+        value = os.environ.get('APPDATA', '')
+        return value if os.path.isabs(value) else os.path.join(os.path.expanduser('~'), 'AppData', 'Roaming')
     value = os.environ.get('XDG_CONFIG_HOME', '')
     return value if os.path.isabs(value) else os.path.join(os.path.expanduser('~'), '.config')
 
@@ -131,13 +138,25 @@ def hub_token(pid, argv):
 
 
 def _hub_file(path):
+    windows = sys.platform == 'win32'
+    if windows:                     # no O_NOFOLLOW: refuse a link or any other reparse point first
+        try:
+            before = os.lstat(path)
+        except OSError:
+            return None, 0
+        if not stat.S_ISREG(before.st_mode) or getattr(before, 'st_file_attributes', 0) & 0x400:
+            return None, 0
+        flags = os.O_RDONLY | getattr(os, 'O_BINARY', 0)
+    else:
+        flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
     try:
-        handle = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        handle = os.open(path, flags)
     except OSError:
         return None, 0
     try:
         info = os.fstat(handle)
-        if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_size > HUB_LIMIT:
+        mine = windows or info.st_uid == os.getuid()        # Windows: the file is in this user's profile
+        if not stat.S_ISREG(info.st_mode) or not mine or info.st_size > HUB_LIMIT:
             return None, 0
         return os.read(handle, HUB_LIMIT + 1)[:HUB_LIMIT], info.st_mtime
     except OSError:
@@ -356,7 +375,7 @@ _PRIORITY = ('http', 'network', 'unsupported', 'not_running')
 
 
 def _read():
-    if not sys.platform.startswith('linux'):
+    if not (sys.platform.startswith('linux') or sys.platform == 'win32'):
         raise LimitError('unsupported', 'platform')
     seen, usable, reasons = servers()
     if not seen:
@@ -391,7 +410,7 @@ PROVIDER = Provider(
               "off this machine."),
     verified=False,
     notes=('Per-model-family quotas (5-hour and weekly) and per-model quotas while the Antigravity app runs; '
-           'when it is closed the last numbers stay, marked stale. Linux only. Model quotas are never '
+           'when it is closed the last numbers stay, marked stale. Linux and Windows. Model quotas are never '
            'treated as the plan-wide 5-hour/weekly window. Hub token file and current Linux process '
            'layout are unverified.'),
 )

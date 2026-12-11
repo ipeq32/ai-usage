@@ -1,0 +1,96 @@
+# Antigravity on Windows: the reader finds a server by its executable name and flags (through the
+# Win32 API), takes the token from its argv or from the hub file, finds the ports the process
+# itself listens on and asks it on 127.0.0.1. Antigravity itself can't run here (it needs a Google
+# sign-in), so a stand-in with the same executable name and flags answers with the unit tests'
+# fixtures (.github/antigravity/stand_in.py).
+name: Antigravity (Windows)
+
+on:
+  push:
+    branches: [antigravity-windows]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Stand-ins named like the real server and hub
+        shell: pwsh
+        run: |
+          $py = (Get-Command python).Source
+          $dir = Split-Path $py
+          Copy-Item $py (Join-Path $dir 'language_server_windows_x64.exe')
+          Copy-Item $py (Join-Path $dir 'agy.exe')
+          "PYDIR=$dir" | Out-File -Append $env:GITHUB_ENV
+      - name: Read a language server whose token is in argv
+        shell: pwsh
+        run: |
+          $env:STAND_IN_TOKEN = 'argvToken_0123abcd'; $env:STAND_IN_PORT = '43123'; $env:STAND_IN_LOG = "$env:RUNNER_TEMP\ls.log"
+          $p = Start-Process -FilePath "$env:PYDIR\language_server_windows_x64.exe" -PassThru -WindowStyle Hidden -ArgumentList `
+            '.github\antigravity\stand_in.py', '--app_data_dir', 'antigravity', '--csrf_token', 'argvToken_0123abcd', '--extension_server_port', '43123'
+          Start-Sleep 3
+          python -I -c @"
+          import sys; sys.path.insert(0, '.')
+          from ai_usage.quota import _codeium, antigravity
+          seen, usable, reasons = antigravity.servers()
+          print('seen', seen, 'usable', [(s.pid, s.ports) for s in usable], 'reasons', reasons)
+          assert usable and usable[0].pid == $($p.Id) and usable[0].ports == (43123,), 'server not found'
+          report = antigravity.read({})
+          account = report.accounts[0]
+          print('account', account.name, 'plan', account.plan, 'windows', len(account.windows))
+          assert account.windows, 'no quota windows'
+          "@
+          Get-Content $env:STAND_IN_LOG
+          if (Select-String -Path $env:STAND_IN_LOG -Pattern 'WRONG' -Quiet) { throw 'a request carried the wrong token' }
+          Stop-Process -Id $p.Id
+      - name: Read a hub whose token is in its hub file
+        shell: pwsh
+        run: |
+          $env:STAND_IN_TOKEN = 'hubToken_4567efgh'; $env:STAND_IN_PORT = '43124'; $env:STAND_IN_LOG = "$env:RUNNER_TEMP\hub.log"
+          $p = Start-Process -FilePath "$env:PYDIR\agy.exe" -PassThru -WindowStyle Hidden -ArgumentList `
+            '.github\antigravity\stand_in.py', '--hub', '--hub-port=43124', '--app_data_dir=antigravity'
+          $daemon = Join-Path $env:USERPROFILE '.gemini\antigravity\daemon'
+          New-Item -ItemType Directory -Force $daemon | Out-Null
+          @{ pid = $p.Id; csrfToken = 'hubToken_4567efgh' } | ConvertTo-Json | Out-File -Encoding ascii (Join-Path $daemon 'hub_43124.json')
+          Start-Sleep 3
+          python -I -c @"
+          import sys; sys.path.insert(0, '.')
+          from ai_usage.quota import antigravity
+          report = antigravity.read({})
+          print('hub account windows', len(report.accounts[0].windows))
+          assert report.accounts[0].windows
+          "@
+          Get-Content $env:STAND_IN_LOG
+          if (Select-String -Path $env:STAND_IN_LOG -Pattern 'WRONG' -Quiet) { throw 'a request carried the wrong token' }
+          # a hub file naming another pid is refused
+          @{ pid = 4; csrfToken = 'hubToken_4567efgh' } | ConvertTo-Json | Out-File -Encoding ascii (Join-Path $daemon 'hub_43124.json')
+          python -I -c @"
+          import sys; sys.path.insert(0, '.')
+          from ai_usage.limits import LimitError
+          from ai_usage.quota import antigravity
+          try:
+              antigravity.read({}); raise SystemExit('read with a hub file of another pid')
+          except LimitError as error:
+              print('refused:', error.code, error.detail); assert error.code == 'unsupported'
+          "@
+          Stop-Process -Id $p.Id
+      - name: Nothing running
+        shell: pwsh
+        run: |
+          python -I -c @"
+          import sys; sys.path.insert(0, '.')
+          from ai_usage.limits import LimitError
+          from ai_usage.quota import antigravity
+          try:
+              antigravity.read({}); raise SystemExit('read with no server')
+          except LimitError as error:
+              print('no server:', error.code); assert error.code == 'not_running'
+          "@

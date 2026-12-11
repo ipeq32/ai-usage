@@ -368,7 +368,7 @@ class NotRunningTests(CodeiumCase):
 
     def test_other_platforms_are_unsupported(self):
         self.running()
-        for platform in ('win32', 'darwin'):
+        for platform in ('darwin', 'freebsd14'):
             with patch.object(antigravity, 'sys', types.SimpleNamespace(platform=platform)):
                 self.fails(antigravity, 'unsupported', TOKEN)
         self.assertEqual(self.loop.calls, [])
@@ -723,3 +723,102 @@ class WindsurfTests(CodeiumCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+# Windows ---------------------------------------------------------------------------------------------------
+
+
+WIN_SERVER = r'C:\Users\u\AppData\Local\Programs\Antigravity\resources\app\extensions\antigravity\bin\language_server_windows_x64.exe'
+WIN_AGY = r'C:\Users\u\AppData\Local\Programs\Antigravity\bin\agy.exe'
+
+
+class WindowsTests(CodeiumCase):
+    """The Windows branch with _winproc's answers standing in for the Win32 API (the real calls run
+    only on Windows, in .github/workflows/antigravity-windows.yml)."""
+
+    def setUp(self):
+        super().setUp()
+        self.procs, self.ports, self.opened = [], {}, []
+        fake = types.SimpleNamespace(
+            processes=lambda: list(self.procs),
+            owned=lambda pid: any(p == pid for p, _ in self.procs),
+            argv_of=lambda pid: next((a for p, a in self.procs if p == pid), None),
+            listening_ports=lambda pid: tuple(self.ports.get(pid, ())))
+        for target, name, value in ((_codeium, 'WINDOWS', True), (_codeium, '_winproc', fake),
+                                    (antigravity, 'sys', types.SimpleNamespace(platform='win32'))):
+            patcher = patch.object(target, name, value, create=True)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        # /proc is never looked at on Windows
+        patcher = patch.object(_codeium, 'PROC', str(self.root / 'no-proc'))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_windows_paths_and_exe_names_are_classified(self):
+        cases = [
+            ((WIN_SERVER, '--app_data_dir', 'antigravity', '--csrf_token', TOKEN), 'antigravity'),
+            ((WIN_SERVER.replace('x64', 'arm'), '--app_data_dir=antigravity-ide', '--csrf_token', TOKEN), 'antigravity'),
+            ((WIN_SERVER, '--csrf_token', TOKEN), 'antigravity'),                      # the install path alone
+            ((WIN_AGY, '--hub', '--hub-port=51445', '--app_data_dir=antigravity'), 'antigravity'),
+            ((WIN_AGY.upper(), '--hub', '--app_data_dir=antigravity'), 'antigravity'),
+            ((WIN_SERVER, '--ide_name', 'windsurf', '--csrf_token', TOKEN), 'windsurf'),
+            ((WIN_AGY, '--app_data_dir=antigravity'), None),                          # agy without --hub
+            ((r'C:\Python\python.exe', WIN_SERVER, '--app_data_dir', 'antigravity'), None),
+            ((r'C:\x\language_server_windows_x64.exe.bak', '--app_data_dir', 'antigravity'), None),
+        ]
+        for argv, expected in cases:
+            self.assertEqual(_codeium.product(argv), expected, argv)
+
+    def test_a_server_with_the_token_in_argv_is_read(self):
+        self.procs = [(4242, (WIN_SERVER, '--app_data_dir', 'antigravity', '--csrf_token', TOKEN,
+                              '--extension_server_port', '43001'))]
+        self.ports = {4242: (43001,)}
+        self.route({'GetUserStatus': (200, STATUS), 'RetrieveUserQuotaSummary': (200, SUMMARY)})
+        self.report(antigravity, TOKEN)
+        self.assertEqual({call['port'] for call in self.loop.calls}, {43001})
+        self.assertEqual({call['headers']['X-Codeium-Csrf-Token'] for call in self.loop.calls}, {TOKEN})
+
+    def test_the_hub_file_supplies_the_token(self):
+        self.procs = [(800, (WIN_AGY, '--hub', '--hub-port=51445', '--app_data_dir=antigravity'))]
+        self.ports = {800: (51445,)}
+        folder = self.home / '.gemini/antigravity/daemon'
+        folder.mkdir(parents=True)
+        (folder / 'hub_51445.json').write_text(json.dumps({'pid': 800, 'csrfToken': HUB_TOKEN}))
+        self.route({'GetUserStatus': (200, STATUS), 'RetrieveUserQuotaSummary': (200, SUMMARY)})
+        self.report(antigravity, HUB_TOKEN)
+        self.assertEqual({call['headers']['X-Codeium-Csrf-Token'] for call in self.loop.calls}, {HUB_TOKEN})
+
+    def test_a_linked_hub_file_or_no_port_is_refused(self):
+        self.procs = [(800, (WIN_AGY, '--hub', '--hub-port=51445', '--app_data_dir=antigravity'))]
+        folder = self.home / '.gemini/antigravity/daemon'
+        folder.mkdir(parents=True)
+        target = folder / 'elsewhere.json'
+        target.write_text(json.dumps({'pid': 800, 'csrfToken': HUB_TOKEN}))
+        (folder / 'hub_51445.json').symlink_to(target)
+        self.ports = {800: (51445,)}
+        self.fails(antigravity, 'unsupported', HUB_TOKEN)
+        (folder / 'hub_51445.json').unlink()
+        (folder / 'hub_51445.json').write_text(json.dumps({'pid': 800, 'csrfToken': HUB_TOKEN}))
+        self.ports = {}
+        self.fails(antigravity, 'unsupported', HUB_TOKEN)
+        self.assertEqual(self.loop.calls, [])
+
+    def test_a_reused_pid_gets_nothing(self):
+        argv = (WIN_SERVER, '--app_data_dir', 'antigravity', '--csrf_token', TOKEN)
+        self.procs = [(4242, argv)]
+        self.ports = {4242: (43001,)}
+        real = antigravity.servers
+        def swap():
+            found = real()
+            self.procs = [(4242, (r'C:\other.exe',))]          # the pid now runs something else
+            return found
+        self.route({'GetUserStatus': (200, STATUS)})
+        with patch.object(antigravity, 'servers', swap):
+            self.fails(antigravity, 'not_running', TOKEN)
+        self.assertEqual(self.loop.calls, [])
+
+    def test_detect_looks_in_appdata(self):
+        with patch.dict(os.environ, {'APPDATA': str(self.home / 'Roaming')}):
+            self.assertFalse(antigravity.detect())
+            (self.home / 'Roaming/Antigravity').mkdir(parents=True)
+            self.assertTrue(antigravity.detect())

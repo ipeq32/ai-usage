@@ -1,7 +1,9 @@
 """Codeium-style language servers on this machine (Antigravity runs one): find the server process,
 the ports it listens on, and ask it read-only questions over loopback. Private: providers() skips it.
 
-Linux only, from /proc, without starting, signalling or listing anything through a subprocess.
+Linux: from /proc. Windows: through the Win32 API (_winproc.py, the same rules: this user's
+processes only, exact argv, the pid's own listeners). Neither starts, signals or lists anything
+through a subprocess.
 
 - A process counts only when all four values on the ``Uid:`` line of /proc/<pid>/status are this
   user's uid, and its argv is read from /proc/<pid>/cmdline (NUL-separated, exact elements).
@@ -44,11 +46,16 @@ import re
 import socket
 import ssl
 import struct
+import sys
 import threading
 import time
 from dataclasses import dataclass, field
 
 from ..limits import LimitError
+
+WINDOWS = sys.platform == 'win32'
+if WINDOWS:
+    from . import _winproc
 
 PROC = '/proc'                      # tests point this at a fake tree
 HOST = '127.0.0.1'
@@ -89,7 +96,10 @@ def _read(path, limit):
 
 
 def owned(pid):
-    """True when the real, effective, saved and filesystem uid of ``pid`` are all this user's."""
+    """True when the real, effective, saved and filesystem uid of ``pid`` are all this user's
+    (Windows: the user SID of its token is this process's)."""
+    if WINDOWS:
+        return _winproc.owned(pid)
     try:
         raw = _read(f'{PROC}/{pid}/status', STATUS_LIMIT)
     except OSError:
@@ -104,6 +114,8 @@ def owned(pid):
 
 def argv_of(pid):
     """The process's argv as exact elements, or None when unreadable, empty or oversized."""
+    if WINDOWS:
+        return _winproc.argv_of(pid)
     try:
         raw = _read(f'{PROC}/{pid}/cmdline', CMDLINE_LIMIT)
     except OSError:
@@ -120,7 +132,10 @@ def argv_of(pid):
 
 
 def processes():
-    """(pid, argv) of every process of this user, by pid."""
+    """(pid, argv) of every process of this user, by pid (Windows: of this user's language servers
+    and agy processes only, picked by executable name before anything is opened)."""
+    if WINDOWS:
+        return _winproc.processes()
     try:
         names = os.listdir(PROC)
     except OSError:
@@ -169,7 +184,11 @@ def product(argv):
     if not argv:
         return None
     executable = argv[0]
+    if WINDOWS:                             # C:\...\language_server_windows_x64.exe, agy.exe
+        executable = executable.replace('\\', '/')
     base = executable.rsplit('/', 1)[-1].lower()
+    if WINDOWS and base.endswith('.exe'):
+        base = base[:-4]
     server = bool(_SERVER_NAME.fullmatch(base))
     hub = base == 'agy' and '--hub' in argv[1:]
     if not server and not hub:
@@ -256,6 +275,8 @@ def _listeners():
 
 def listening_ports(pid):
     """Ports on which ``pid`` itself listens, reachable at 127.0.0.1 and shared with no other socket."""
+    if WINDOWS:
+        return _winproc.listening_ports(pid)
     inodes = _socket_inodes(pid)
     rows = _listeners() if inodes else None
     if not rows:
