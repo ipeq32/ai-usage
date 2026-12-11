@@ -156,6 +156,32 @@ class SettingsPages(unittest.TestCase):
         pick('helicone')
         self.assertEqual(url.property('text'), 'https://llm.example.org')
 
+    def test_the_update_button_needs_a_newer_version(self):
+        """A failed check keeps the last version seen. 1.4.3 then offered the download page for the
+        version already running, with the system's error text ([Errno -5] …) in the line above."""
+        from ai_usage import __version__
+        self.backend.status['demo'] = False                  # the update card is hidden with sample data
+        self.settings.setProperty('page', 'general')
+        labels = (self.backend.t('upd.page'), self.backend.t('upd.install'))
+
+        def show(**state):
+            self.backend.update_state = {'status': 'idle', 'current': __version__, 'kind': 'source', 'page': '', **state}
+            self.backend.publish()
+            self.spin(0.1)
+            buttons = [item for item in items(self.settings)
+                       if item.property('icon') == 'download' and item.property('text') in labels and item.isVisible()]
+            lines = [item.property('text') for item in items(self.settings)
+                     if item.isVisible() and str(item.property('text') or '').startswith(self.backend.t('upd.err.offline')[:20])]
+            return buttons, lines
+
+        buttons, lines = show(status='error', error='offline', detail='[Errno -5] No address', version=__version__, newer=False)
+        self.assertEqual(buttons, [])
+        self.assertEqual(lines, [self.backend.t('upd.err.offline')])
+        buttons, _ = show(status='error', error='auth', detail='pkexec', version='9.9.9', newer=True, installable=True)
+        self.assertEqual(len(buttons), 1)
+        buttons, _ = show(status='available', version='9.9.9', newer=True, installable=False)
+        self.assertEqual(len(buttons), 1)
+
     def test_no_qml_errors(self):
         self.assertEqual([error.toString() for error in self.view.errors()], [])
 

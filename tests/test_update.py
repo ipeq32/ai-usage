@@ -98,10 +98,36 @@ class CheckAndDownload(unittest.TestCase):
             with self.assertRaises(update.UpdateError) as caught:
                 update.check()
             self.assertEqual(caught.exception.code, 'missing')
-        with patch.dict(os.environ, {'AI_USAGE_UPDATE_FEED': 'http://127.0.0.1:9/update.json'}):
+        with patch.dict(os.environ, {'AI_USAGE_UPDATE_FEED': 'http://127.0.0.1:9/update.json'}), \
+                patch.object(update, 'RETRY', (0, 0)):
             with self.assertRaises(update.UpdateError) as caught:
                 update.check(timeout=3)
             self.assertEqual(caught.exception.code, 'net')
+
+    def test_a_name_lookup_that_fails_for_a_moment_is_tried_again(self):
+        """1.4.3 gave up on the first failed lookup ([Errno -5], a DNS blip) of a check the user asked for."""
+        import socket
+        import urllib.error
+        feed = Feed()
+        self.addCleanup(feed.close)
+        real, calls = update.opener, []
+
+        class Down:
+            def open(self, *args, **kwargs):
+                raise urllib.error.URLError(socket.gaierror(-5, 'No address associated with hostname'))
+
+        def flaky(*args, **kwargs):
+            calls.append(1)
+            return Down() if len(calls) < 3 else real(*args, **kwargs)
+        with patch.dict(os.environ, {'AI_USAGE_UPDATE_FEED': feed.url}), patch.object(update, 'RETRY', (0, 0)), \
+                patch.object(update, 'opener', flaky):
+            self.assertEqual(update.check()['version'], '9.9.9')
+            self.assertEqual(len(calls), 3)
+            calls.clear()
+            with patch.object(update, 'opener', lambda *args, **kwargs: (calls.append(1), Down())[1]), \
+                    self.assertRaises(update.UpdateError) as caught:
+                update.check()
+            self.assertEqual((caught.exception.code, len(calls)), ('net', 3))     # three tries, then it says so
 
 
 class UpdateJson(unittest.TestCase):
@@ -414,6 +440,36 @@ class BackendFlow(unittest.TestCase):
             with patch.object(update, 'download', side_effect=AssertionError):
                 b.installUpdate()
             self.assertEqual(opened, [update.PAGE])
+
+    def test_a_check_that_cannot_reach_github_says_so_and_looks_again(self):
+        from ai_usage import backend as module
+        from ai_usage.demo import DemoService
+        feed = Feed(version=module.__version__)
+        self.addCleanup(feed.close)
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        with patch.dict(os.environ, {'AI_USAGE_UPDATE_FEED': feed.url}):
+            b = module.Backend(DemoService(Path(tmp.name)), demo=False)
+            b.timer.stop()
+            b.update_first.stop()
+            self.addCleanup(b.update_timer.stop)
+            self.addCleanup(b.update_retry.stop)
+            b.update_state['kind'] = 'source'
+            b.check_update(manual=True)
+            self.spin(lambda: b.update_state['status'] == 'none')
+            self.assertIs(b.update_state['newer'], False)
+        with patch.dict(os.environ, {'AI_USAGE_UPDATE_FEED': 'http://127.0.0.1:9/update.json'}), \
+                patch.object(update, 'RETRY', (0, 0)):
+            b.check_update(manual=True)
+            self.spin(lambda: b.update_state['status'] == 'error')
+        self.assertEqual(b.update_state['error'], 'offline')
+        self.assertIs(b.update_state['newer'], False)              # no button for the version that runs
+        self.assertTrue(b.update_retry.isActive())
+        with patch.dict(os.environ, {'AI_USAGE_UPDATE_FEED': feed.url}):
+            b.update_retry.stop()
+            b.update_retry.timeout.emit()                          # the quiet look a minute later
+            self.spin(lambda: b.update_state['status'] == 'none')
+        self.assertEqual(b.update_state['status'], 'none')
 
     def test_a_failed_source_update_is_reported_once(self):
         from ai_usage import backend as module

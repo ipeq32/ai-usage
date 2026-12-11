@@ -141,6 +141,11 @@ class Backend(QObject):
         self._update_done.connect(self._apply_update)
         self.update_timer = QTimer(self)
         self.update_timer.timeout.connect(lambda: self.check_update(manual=False))
+        # a check the user asked for that couldn't reach the network: one quiet look a minute later
+        self.update_retry = QTimer(self)
+        self.update_retry.setSingleShot(True)
+        self.update_retry.setInterval(60_000)
+        self.update_retry.timeout.connect(lambda: self.check_update(manual=False))
         self.update_first = QTimer(self)
         self.update_first.setSingleShot(True)
         self.update_first.timeout.connect(self.start_updates)
@@ -938,9 +943,10 @@ class Backend(QObject):
             try:
                 self._update_done.emit({'checked': update.check()})
             except update.UpdateError as error:
-                self._update_done.emit({'error': error, 'manual': manual, 'before': before})
+                self._update_done.emit({'error': error, 'manual': manual, 'before': before, 'check': True})
             except Exception as error:   # never let a check take the app down
-                self._update_done.emit({'error': update.UpdateError('failed', error), 'manual': manual, 'before': before})
+                self._update_done.emit({'error': update.UpdateError('failed', error), 'manual': manual, 'before': before,
+                                        'check': True})
         background(work)
 
     @Slot()
@@ -992,8 +998,12 @@ class Backend(QObject):
             QTimer.singleShot(200, QCoreApplication.instance().quit)
         elif 'error' in result:
             error = result['error']
+            offline = result.get('check') and error.code == 'net'
             if result.get('manual'):
-                self.set_update(status='error', error=error.code, detail=error.detail)
+                # 'offline': the check couldn't reach GitHub; says so without the system's error text
+                self.set_update(status='error', error='offline' if offline else error.code, detail=error.detail)
+                if offline:
+                    self.update_retry.start()
             else:   # a check in the background that failed (offline): no alarm, as it was
                 self.set_update(status=result.get('before') if result.get('before') not in (None, 'checking') else 'idle')
         elif 'checked' in result:
@@ -1001,10 +1011,11 @@ class Backend(QObject):
             self._update_info = info
             version = info['version']
             if not update.newer(version):
-                self.set_update(status='none', version=version, checkedAt=int(time.time()))
+                self.set_update(status='none', version=version, newer=False, checkedAt=int(time.time()))
                 return
             item = update.entry(info, self.update_state['kind'])
-            self.set_update(status='available', version=version, checkedAt=int(time.time()), installable=bool(item))
+            self.set_update(status='available', version=version, newer=True, checkedAt=int(time.time()),
+                            installable=bool(item))
             if self.cfg.get('update_announced') != version:
                 self.cfg['update_announced'] = version
                 self.save()

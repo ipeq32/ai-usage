@@ -136,8 +136,24 @@ def _fail(error):
     return UpdateError('failed', error)
 
 
+RETRY = (2, 5)   # seconds before the 2nd and the 3rd try when the network fails: a DNS blip passes
+
+
 def check(timeout=20):
-    """The latest release's update.json: {'version', 'files': {key: {'name', 'size', 'sha256'}}}."""
+    """The latest release's update.json: {'version', 'files': {key: {'name', 'size', 'sha256'}}}.
+    A network failure is tried twice more: a name lookup that fails for a moment (DNS over TLS
+    switching servers, a VPN coming up) shouldn't end a check the user asked for."""
+    for wait in (*RETRY, None):
+        try:
+            return _check(timeout)
+        except UpdateError as error:
+            if error.code != 'net' or wait is None:
+                raise
+            log(f'check: {error.detail}; again in {wait} s')
+            time.sleep(wait)
+
+
+def _check(timeout):
     try:
         with opener(redirects=True).open(_request(feed()), timeout=timeout) as response:
             info = json.loads(response.read(1_000_000).decode('utf-8'))
