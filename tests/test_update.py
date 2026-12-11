@@ -245,6 +245,7 @@ class SourceInstall(unittest.TestCase):
         subprocess.run(['/bin/sh', '-c', update.SOURCE_HELPER, 'sh', str(gone.pid), '--update'], env=env, timeout=60, check=True)
         return work
 
+    @unittest.skipIf(os.name == 'nt', 'install.sh and its helper are for Linux and macOS')
     def test_the_helper_runs_install_sh_and_leaves_the_result(self):
         work = self.run_helper('echo "args: $*"; exit 0\n')
         self.assertEqual((self.root / 'update-result').read_text().split(), ['ok', '9.9.9'])
@@ -254,6 +255,7 @@ class SourceInstall(unittest.TestCase):
             self.assertEqual(update.take_result(), ('ok', '9.9.9'))
             self.assertIsNone(update.take_result())     # once
 
+    @unittest.skipIf(os.name == 'nt', 'install.sh and its helper are for Linux and macOS')
     def test_a_failed_install_sh_is_reported(self):
         self.run_helper('echo "pip failed" >&2; exit 1\n')
         self.assertEqual((self.root / 'update-result').read_text().split(), ['failed', '9.9.9', '1'])

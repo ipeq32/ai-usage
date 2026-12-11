@@ -19,6 +19,7 @@ autostart=1
 plasma=1
 update=0
 widget=0
+want_widget=0
 action=install
 plasmoid_id=io.aiusage.plasmoid
 for arg in "$@"; do
@@ -107,6 +108,16 @@ else
     system_qt=0
 fi
 
+# an update keeps the front end there is (the bus-started service may not see the desktop's name)
+if [ "$update" = 1 ]; then
+    want_widget=0
+    [ "$plasma_ok" = 1 ] && kpackagetool6 -t Plasma/Applet -s "$plasmoid_id" >/dev/null 2>&1 && want_widget=1
+elif [ "$plasma" = 1 ] && [ "$plasma_ok" = 1 ] && plasma_session; then
+    want_widget=1
+else
+    want_widget=0
+fi
+
 echo "Python: $python"
 # build from a clean copy so stale build/ folders can never leak old files into the install
 src=$(mktemp -d)
@@ -118,10 +129,11 @@ finish() {
     rc=$?
     rm -rf "$src"
     if [ "$installed" = 0 ] && [ -d "$venv.old" ]; then
+        pkill -f -- "$venv/bin/ai-usage" 2>/dev/null || true   # one the bus started from the half-built venv
         rm -rf "$venv"
         mv "$venv.old" "$venv"
         echo "Kurulum yarıda kaldı; önceki sürüm geri kondu." >&2
-        [ "$update" = 1 ] && [ "$widget" = 0 ] && start_tray
+        [ "$update" = 1 ] && [ "$want_widget" = 0 ] && start_tray
     fi
     exit "$rc"
 }
@@ -152,15 +164,6 @@ mkdir -p "$bin_dir"
 ln -sf "$venv/bin/ai-usage" "$bin_dir/ai-usage"
 ln -sf "$venv/bin/ai-usage-cli" "$bin_dir/ai-usage-cli"
 
-# an update keeps the front end there is (the bus-started service may not see the desktop's name)
-if [ "$update" = 1 ]; then
-    want_widget=0
-    [ "$plasma_ok" = 1 ] && kpackagetool6 -t Plasma/Applet -s "$plasmoid_id" >/dev/null 2>&1 && want_widget=1
-elif [ "$plasma" = 1 ] && [ "$plasma_ok" = 1 ] && plasma_session; then
-    want_widget=1
-else
-    want_widget=0
-fi
 if [ "$want_widget" = 1 ] && [ -d "$src/plasmoid" ]; then
     # the widget carries its own copy of the shared views
     mkdir -p "$src/plasmoid/contents/ui/app"

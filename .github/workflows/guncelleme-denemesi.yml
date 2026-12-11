@@ -128,10 +128,16 @@ jobs:
             'case " $* " in *" -s "*) [ -e "$HOME/.widget" ] ;; *" -i "*|*" -u "*) touch "$HOME/.widget" ;; *" -r "*) rm -f "$HOME/.widget" ;; esac' \
             | sudo tee /usr/local/bin/kpackagetool6 >/dev/null
           sudo chmod +x /usr/local/bin/kpackagetool6
-      - name: Widget install of 1.4.80; its bus-started service updates itself to 1.4.81
+      - name: Widget install of 1.4.80; its bus-started service updates itself to 1.4.81; 1.4.82 fails, the widget's 1.4.81 stays
         run: |
-          python3 .github/guncelleme/surum.py 1.4.81
-          mkdir -p feed && git ls-files -z | tar --null -T - --transform "s,^,ai-usage-1.4.81/," -czf feed/AI-Usage-1.4.81-source.tar.gz
+          mkdir -p feed
+          for v in 1.4.81 1.4.82; do       # 1.4.82's pyproject.toml cannot be read: its install fails half-way
+            python3 .github/guncelleme/surum.py $v
+            cp pyproject.toml "$RUNNER_TEMP/pyproject.toml"
+            [ $v = 1.4.82 ] && printf '\n[broken\n' >> pyproject.toml
+            git ls-files -z | tar --null -T - --transform "s,^,ai-usage-$v/," -czf feed/AI-Usage-$v-source.tar.gz
+            cp "$RUNNER_TEMP/pyproject.toml" pyproject.toml
+          done
           python3 .github/guncelleme/surum.py 1.4.80
           python3 packaging/update_json.py feed 1.4.81
           (cd feed && exec python3 -m http.server 8123 --bind 127.0.0.1 >/dev/null 2>&1) &
@@ -156,7 +162,19 @@ jobs:
             && grep -q -- '-u .*plasmoid' "$HOME/kpackagetool6.log" && grep -q 'Bileşen güncellendi' "$log" \
             && [ -z "$(pgrep -f 'ai-usage --tray')" ] && [ -e "$HOME/.local/share/dbus-1/services/io.aiusage.Daemon.service" ] \
             && grep -q '^Exec=' "$HOME/.config/autostart/io.aiusage.Tray.desktop" && [ ! -e "$HOME/.local/share/ai-usage-app/venv.old" ] || exit 1
-          kill "$new"
+          # 1.4.82 fails: 1.4.81 comes back, the widget's service (not a tray icon) runs it again
+          python3 packaging/update_json.py feed 1.4.82
+          kill "$new"; sleep 2
+          for i in $(seq 30); do call && [ -n "$(service)" ] && break; sleep 1; done
+          for i in $(seq 200); do [ "$(grep -c 'install.sh exit code' "$log")" = 2 ] && break; sleep 2; done
+          for i in $(seq 30); do call && back=$(service) && [ -n "$back" ] && grep -q 'result failed 1.4.82' "$log" && break; sleep 1; done
+          sleep 5
+          echo "after the failed update: $("$app" --version), service $(service), tray: $(pgrep -f 'ai-usage --tray' || echo none)"
+          cat "$log"; cat "$HOME/kpackagetool6.log"
+          [ "$("$app" --version)" = 'ai-usage 1.4.81' ] && [ -n "$(service)" ] && [ -z "$(pgrep -f 'ai-usage --tray')" ] \
+            && grep -Eq 'result failed 1.4.82 [1-9][0-9]* \(running 1.4.81\)' "$log" && [ "$(grep -c -- ' -u ' "$HOME/kpackagetool6.log")" = 1 ] \
+            && [ ! -e "$HOME/.local/share/ai-usage-app/venv.old" ] || exit 1
+          kill "$(service)"
           SCRIPT
           env -u XDG_CURRENT_DESKTOP dbus-run-session -- bash "$RUNNER_TEMP/plasma.sh"
 
