@@ -18,7 +18,8 @@ from .local import SourceError
 from .model import Report, fresh, pace
 from .omni import combo_aliases, traffic, whoami
 from .model import digest
-from .service import account_json, agents_detected, catalog, icon_value, local_detected, profiles, save_secrets, save_settings
+from .service import (account_json, agents_detected, catalog, combine, hidden, icon_value, local_detected, profiles,
+                      save_secrets, save_settings)
 from .storage import read_json, write_json
 
 ALIAS_INTERVAL = 1800   # seconds between OmniRoute call-log reads for combo aliases
@@ -327,6 +328,8 @@ class Backend(QObject):
                 if name in self.parts:
                     merged.accounts.extend(self.parts[name].accounts)
                     merged.notes.extend(self.parts[name].notes)
+            # one login read here and through a router is one card (notifications below still see both parts)
+            merged.accounts = combine(merged.accounts)
             order = {'claude': 0, 'codex': 1}
             merged.accounts.sort(key=lambda item: (order.get(item.agent, 2), item.source.startswith('OmniRoute'),
                                                 item.provider.lower(), item.source, item.name))
@@ -344,7 +347,7 @@ class Backend(QObject):
         if report is None:
             return
         now = int(time.time())
-        excluded = set(self.cfg.get('excluded') or [])
+        excluded = hidden(report.accounts, self.cfg.get('excluded'))
         value = icon_value(report.accounts, now, self.cfg.get('icon', 'min'), self.cfg.get('minutes', 300), excluded,
                            self.cfg.get('icon_window', 'both'))
         lines = []
@@ -489,11 +492,15 @@ class Backend(QObject):
             return
         levels = sorted(int(level) for level in self.cfg.get('notify_levels') or [80, 95])
         changed = False
-        # one login can appear twice (direct CLI and through OmniRoute): alert once per identity
+        # one login can appear twice (direct CLI and through OmniRoute): alert once per identity, and
+        # not at all when its card is left out of the icon through any of its copies
+        every = [item for part in self.parts.values() for item in part.accounts]
+        off = {item.identity for item in every if item.identity and item.key in excluded}
         others = [item for part in self.parts.values() if part is not report for item in part.accounts]
         seen = {item.identity for item in others if item.identity and not item.stale and item.key not in excluded}
         for account in report.accounts:
-            if account.key in excluded or account.stale or (account.identity and account.identity in seen):
+            if (account.key in excluded or account.stale or (account.identity and account.identity in seen)
+                    or (account.identity and account.identity in off)):
                 continue
             if account.identity:
                 seen.add(account.identity)
@@ -571,9 +578,11 @@ class Backend(QObject):
 
     @Slot(str, bool)
     def setIncluded(self, key, on):
-        excluded = [item for item in self.cfg.get('excluded') or [] if item != key]
+        # a card made of several copies of one login turns them all on or off
+        keys = next((account.get('keys') or [key] for account in self.accounts if account['key'] == key), [key])
+        excluded = [item for item in self.cfg.get('excluded') or [] if item not in keys]
         if not on:
-            excluded.append(key)
+            excluded.extend(keys)
         self.cfg['excluded'] = excluded
         self.save()
         for account in self.accounts:

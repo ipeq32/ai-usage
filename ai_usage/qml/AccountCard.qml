@@ -34,6 +34,27 @@ Card {
         return text
     }
     readonly property bool omni: (account.source || "").indexOf("OmniRoute") === 0
+    // where the numbers come from: OmniRoute or another router by name, an API key, or this computer.
+    // One login read in several places is one card with a badge for each; the full source
+    // (router label or local profile folder) and which copy the numbers come from show on hover.
+    function badgeText(s) {
+        if ((s.source || "").indexOf("OmniRoute") === 0) return "OmniRoute"
+        if (s.origin === "router") return (s.source || "").split(" · ")[0]
+        return s.origin === "api" ? I18n.t("src.api") : I18n.t("src.local")
+    }
+    readonly property var badges: {
+        var list = account.sources && account.sources.length ? account.sources
+                 : [{ origin: account.origin, source: account.source, shown: true }]
+        var out = [], at = {}
+        for (var i = 0; i < list.length; i++) {
+            var s = list[i], text = badgeText(s)
+            var tip = (s.source || "") + (list.length > 1 && s.shown ? " · " + I18n.t("src.shown") : "")
+            if (at[text] !== undefined) { out[at[text]].tip += "\n" + tip; continue }
+            at[text] = out.length
+            out.push({ text: text, tip: tip, router: (s.source || "").indexOf("OmniRoute") === 0 || s.origin === "router" })
+        }
+        return out
+    }
 
     // header
     Item {
@@ -58,19 +79,23 @@ Card {
             visible: !!card.account.plan
             text: card.account.plan || ""
         }
-        Pill {
-            id: source
+        Row {
+            objectName: "sourceBadges"
             anchors.right: parent.right
             anchors.verticalCenter: parent.verticalCenter
-            // where the numbers come from: OmniRoute or another router by name, an API key, or this computer
-            text: card.omni ? "OmniRoute" : card.account.origin === "router" ? (card.account.source || "").split(" · ")[0]
-                  : card.account.origin === "api" ? I18n.t("src.api") : I18n.t("src.local")
-            tone: card.omni || card.account.origin === "router" ? "info" : "neutral"
-            // the full source (router label or local profile folder) on hover
-            MouseArea { id: sourceHover; anchors.fill: parent; hoverEnabled: true }
-            ToolTip.visible: sourceHover.containsMouse && !!card.account.source
-            ToolTip.text: card.account.source || ""
-            ToolTip.delay: 400
+            spacing: 4
+            Repeater {
+                model: card.badges
+                Pill {
+                    required property var modelData
+                    text: modelData.text
+                    tone: modelData.router ? "info" : "neutral"
+                    MouseArea { id: sourceHover; anchors.fill: parent; hoverEnabled: true }
+                    ToolTip.visible: sourceHover.containsMouse && !!modelData.tip
+                    ToolTip.text: modelData.tip
+                    ToolTip.delay: 400
+                }
+            }
         }
     }
     T {

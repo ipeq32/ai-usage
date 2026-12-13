@@ -25,7 +25,17 @@ Flickable {
         return out
     }
     readonly property var providers: distinct("provider")
-    readonly property var origins: distinct("origin")
+    // a card for one login read in several places counts under each of its origins
+    function originsOf(a) { return a.origins && a.origins.length ? a.origins : [a.origin] }
+    readonly property var origins: {
+        var seen = {}, out = []
+        for (var i = 0; i < accounts.length; i++) {
+            var list = originsOf(accounts[i])
+            for (var j = 0; j < list.length; j++)
+                if (list[j] && !seen[list[j]]) { seen[list[j]] = true; out.push(list[j]) }
+        }
+        return out
+    }
     // a stored choice that no current account has (a source was removed) shows everything
     readonly property string provider: providers.indexOf(settings.limits_provider) >= 0 ? settings.limits_provider : "all"
     readonly property string origin: origins.indexOf(settings.limits_origin) >= 0 ? settings.limits_origin : "all"
@@ -33,7 +43,7 @@ Flickable {
     // only the first check counts as loading: a refresh every minute must not hide the cards below
     readonly property bool loading: !!(st.status && st.status.busy && !st.status.updated)
     readonly property var shown: accounts.filter(function (a) {
-        return (provider === "all" || a.provider === provider) && (origin === "all" || a.origin === origin)
+        return (provider === "all" || a.provider === provider) && (origin === "all" || originsOf(a).indexOf(origin) >= 0)
     })
     // the window that drives the tray number: least remaining among current, included windows
     // of the kinds chosen for the icon in the settings

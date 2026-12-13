@@ -105,6 +105,7 @@ class Account:
     max_age: int = 1800      # seconds a measurement counts as current (routers sync less often)
     next_check: int | None = None   # a paced source: when it will be asked again
     origin: str = ''         # 'local' | 'router' | 'api'; derived from the source when empty
+    sources: list = field(default_factory=list)   # a card made of several copies of one login (service.combine)
 
     @property
     def title(self):

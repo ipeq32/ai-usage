@@ -23,6 +23,7 @@ Claude Code, Codex (ChatGPT), OmniRoute ve diğer AI araçları için **abonelik
 - Bildirimler: bir pencere %80 ve %95'e ulaştığında ve bu hızla sıfırlanmadan önce dolacağı anlaşıldığında.
 - API anahtarları ve diğer araçların oturumları: aylık kotalar, kredi ve para bakiyeleri, harcamalar. Aylık kotalar ve bakiyeler panel sayısına girmez.
 - Limitler sağlayıcıya ve kaynağa göre (yerel, yönlendirici, API) süzülebilir.
+- Aynı hesap hem bu bilgisayarda hem OmniRoute gibi bir yönlendiricide okunuyorsa tek kart olarak görünür; kartın sağ üstünde her kaynağın rozeti (ör. *Yerel* ve *OmniRoute*) yan yana durur. Değerler, çalıştığı sürece bu bilgisayardaki okumadan gelir; o hata verirse ya da eskirse yönlendiricinin değerleri gösterilir (rozetin üstüne gelince hangisi olduğu yazar). *İkona kat* kopyaların hepsini birlikte açıp kapatır (1.4.5).
 
 **Tokenlar** (yerel CLI kayıtlarından)
 - Bugün, son 7/30/90 gün, bu ay, son 1 yıl veya tüm kayıtlar; ajan (Claude, Codex ve [diğerleri](#desteklenen-kaynaklar)) ve yol (doğrudan / OmniRoute gibi bir yönlendirici) filtresi.

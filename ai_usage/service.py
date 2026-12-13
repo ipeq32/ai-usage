@@ -6,7 +6,7 @@ import subprocess
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from datetime import date
 from pathlib import Path
 
@@ -120,12 +120,61 @@ def provider_name(provider):
     return provider
 
 
+ORIGIN_RANK = {'local': 0, 'api': 1, 'router': 2}
+
+
+def copies(account):
+    """Every place a card's numbers were read: one entry, or one per copy of a merged login."""
+    return account.sources or [{'key': account.key, 'origin': origin(account), 'source': account.source, 'shown': True}]
+
+
+def combine(accounts):
+    """One card per login. A login read on this computer and through a router (or by two routers)
+    carries the same identity in every copy, and shows once.
+
+    Copies are ranked local, API, router. The numbers come whole from the first healthy copy (no
+    error, not stale, measured at all: an inactive router connection has no time), so the card keeps
+    its shape while this computer's reading works and falls back to a router only when it fails;
+    with none healthy, the first copy shows its error. Windows are never mixed across copies, so
+    each window's freshness still matches the copy it came from. The key, the place in the list and
+    the source stay the first copy's, so the card does not move and 'İkona kat' keeps its state
+    whichever copy wins. Accounts without an identity never merge."""
+    groups = {}
+    for account in accounts:
+        groups.setdefault(('id', account.identity) if account.identity else ('key', account.key), []).append(account)
+    out = []
+    for group in groups.values():
+        if len(group) == 1:
+            out.append(group[0])
+            continue
+        group = sorted(group, key=lambda item: (ORIGIN_RANK.get(origin(item), 3), item.source, item.key))
+        first = group[0]
+        healthy = [item for item in group if not item.error and not item.stale and item.windows and item.seen is not None]
+        best = healthy[0] if healthy else first
+        out.append(replace(best, key=first.key, source=first.source, origin=origin(first),
+                           sources=[{'key': item.key, 'origin': origin(item), 'source': item.source, 'shown': item is best}
+                                    for item in group]))
+    return out
+
+
+def hidden(accounts, excluded):
+    """Keys left out of the icon: a merged card is out when any of its copies was left out."""
+    excluded = set(excluded or ())
+    return excluded | {account.key for account in accounts
+                       if any(item['key'] in excluded for item in account.sources)}
+
+
 def account_json(account, now, excluded=()):
+    every = copies(account)
     return {'key': account.key, 'origin': origin(account), 'next_check': account.next_check,
             'provider': provider_name(account.provider), 'agent': account.agent or account.provider.lower(),
             'name': account.name, 'workspace': account.workspace, 'plan': account.plan, 'source': account.source,
             'seen': account.seen, 'stale': account.stale, 'error': account.error, 'note': account.note,
-            'included': account.key not in excluded, 'extras': account.extras, 'identity': bool(account.identity),
+            'included': not any(item['key'] in excluded for item in every), 'extras': account.extras,
+            'identity': bool(account.identity),
+            # a login read in several places: every key (for 'İkona kat'), origin (for the filter) and source (badges)
+            'keys': [item['key'] for item in every], 'origins': list(dict.fromkeys(item['origin'] for item in every)),
+            'sources': [{'origin': item['origin'], 'source': item['source'], 'shown': item['shown']} for item in every],
             'windows': [window_json(account, window, now) for window in account.windows]}
 
 
@@ -609,11 +658,12 @@ class Service:
         report = self.limits()
         self.scan()
         self.load_prices()
-        excluded = set(self.cfg.get('excluded') or [])
+        accounts = combine(report.accounts)
+        excluded = hidden(accounts, self.cfg.get('excluded'))
         return {'generated': now,
-                'icon': icon_value(report.accounts, now, self.cfg.get('icon', 'min'), self.cfg.get('minutes', 300), excluded,
+                'icon': icon_value(accounts, now, self.cfg.get('icon', 'min'), self.cfg.get('minutes', 300), excluded,
                                    self.cfg.get('icon_window', 'both')),
-                'accounts': [account_json(account, now, excluded) for account in report.accounts],
+                'accounts': [account_json(account, now, excluded) for account in accounts],
                 'notes': report.notes,
                 'tokens': self.token_report(period or self.cfg.get('period', '30d'), agent or 'all', route or 'all')}
 
