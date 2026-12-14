@@ -118,10 +118,9 @@ jobs:
           Get-ChildItem $dir | ForEach-Object { "----- $($_.Name)"; Get-Content $_.FullName }
       - name: winget
         run: |
-          if (-not (Get-Command winget -ErrorAction SilentlyContinue)) {
-            Install-Module Microsoft.WinGet.Client -Force -Scope CurrentUser -Repository PSGallery
-            Repair-WinGetPackageManager -AllUsers -Latest -Force
-          }
+          # the runner's winget is old (1.11 in December 2026) and does not know the current manifest schema
+          Install-Module Microsoft.WinGet.Client -Force -Scope CurrentUser -Repository PSGallery
+          Repair-WinGetPackageManager -AllUsers -Latest -Force
           winget --version
 
       - name: winget validate
@@ -130,6 +129,7 @@ jobs:
           $out
           # warnings (shown above) give a non-zero code too; only errors fail the step
           if ($LASTEXITCODE -and $out -notmatch 'succeeded with warnings') { throw "winget validate: $LASTEXITCODE" }
+          $global:LASTEXITCODE = 0   # the runner ends a pwsh step with the last native exit code
 
       - name: winget install (yerel manifestten)
         run: |
