@@ -1,0 +1,157 @@
+# Tries the two ways to install AI Usage on Windows without a browser download, against a published
+# release, on GitHub's Windows machines: the one-line PowerShell install (kur.ps1, fetched from
+# raw.githubusercontent.com exactly as a user would) and the winget manifests of packaging/winget.py
+# (validated, installed and removed with winget from the local files). Runs by hand and after each
+# release is published; the manifests are kept as an artifact for the winget-pkgs submission.
+name: Windows kurulum
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Denenecek sürüm, ör. 1.4.7 (boş = son sürüm)
+        type: string
+        default: ''
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+env:
+  VERSION_INPUT: ${{ inputs.version || github.event.release.tag_name || '' }}
+
+jobs:
+  betik:
+    name: kur.ps1 (${{ matrix.os }}, ${{ matrix.shell }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, shell: powershell }
+          - { os: windows-latest, shell: pwsh }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: ${{ matrix.shell }}
+    steps:
+      - name: Sürüm
+        run: |
+          $v = $env:VERSION_INPUT.TrimStart('v')
+          if ($v) { "AI_USAGE_INSTALL_FEED=https://github.com/ipeq32/ai-usage/releases/download/v$v" >> $env:GITHUB_ENV }
+          else {
+            $f = Join-Path $env:RUNNER_TEMP 'update.json'
+            Invoke-WebRequest -UseBasicParsing -Uri 'https://github.com/ipeq32/ai-usage/releases/latest/download/update.json' -OutFile $f
+            $v = ([IO.File]::ReadAllText($f) | ConvertFrom-Json).version
+          }
+          "WANT=$v" >> $env:GITHUB_ENV
+          "PowerShell $($PSVersionTable.PSVersion), $env:PROCESSOR_ARCHITECTURE, AI Usage $v"
+
+      - name: PowerShell'in indirdiği dosyada "internetten geldi" işareti yok
+        run: |
+          $f = Join-Path $env:RUNNER_TEMP 'probe.json'
+          Invoke-WebRequest -UseBasicParsing -Uri 'https://github.com/ipeq32/ai-usage/releases/latest/download/update.json' -OutFile $f
+          $mark = Get-Item -LiteralPath $f -Stream Zone.Identifier -ErrorAction SilentlyContinue
+          if ($mark) { throw "Zone.Identifier found: $(Get-Content -LiteralPath $f -Stream Zone.Identifier -Raw)" }
+          'no Zone.Identifier stream on the downloaded file'
+
+      - name: Tek satırla kur
+        run: irm "https://raw.githubusercontent.com/${{ github.repository }}/${{ github.sha }}/kur.ps1" | iex
+
+      - name: Kurulum ve açılış
+        run: |
+          $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{8C0CE827-DE02-4F1E-9BA0-48CB655F06C0}_is1'
+          $entry = Get-ItemProperty $key
+          $entry | Format-List DisplayName, DisplayVersion, Publisher, InstallLocation, QuietUninstallString
+          if ($entry.DisplayVersion -ne $env:WANT) { throw "installed $($entry.DisplayVersion), expected $env:WANT" }
+          if (-not (Test-Path (Join-Path $entry.InstallLocation 'ai-usage.exe'))) { throw 'ai-usage.exe is missing' }
+          for ($i = 0; $i -lt 30 -and -not (Get-Process -Name ai-usage -ErrorAction SilentlyContinue); $i++) { Start-Sleep 1 }
+          if (-not (Get-Process -Name ai-usage -ErrorAction SilentlyContinue)) { throw 'AI Usage did not start' }
+          $run = (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -ErrorAction SilentlyContinue).'AI Usage'
+          "start at sign-in: $run"
+          if (-not $run) { throw 'the start-at-sign-in entry is missing' }
+          'AI Usage is running'
+
+      - name: Açıkken yeniden çalıştır (güncelleme / onarım)
+        run: |
+          irm "https://raw.githubusercontent.com/${{ github.repository }}/${{ github.sha }}/kur.ps1" | iex
+          for ($i = 0; $i -lt 30 -and -not (Get-Process -Name ai-usage -ErrorAction SilentlyContinue); $i++) { Start-Sleep 1 }
+          if (-not (Get-Process -Name ai-usage -ErrorAction SilentlyContinue)) { throw 'AI Usage did not start again' }
+          'reinstalled over the running app, and it is running'
+
+      - name: Kaldır
+        run: |
+          $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{8C0CE827-DE02-4F1E-9BA0-48CB655F06C0}_is1'
+          $entry = Get-ItemProperty $key
+          $m = [regex]::Match($entry.QuietUninstallString, '^"([^"]+)"\s*(.*)$')
+          "running $($entry.QuietUninstallString)"
+          Start-Process -FilePath $m.Groups[1].Value -ArgumentList $m.Groups[2].Value -Wait
+          for ($i = 0; $i -lt 60 -and (Test-Path $key); $i++) { Start-Sleep 1 }
+          if (Test-Path $key) { throw 'still installed' }
+          'removed'
+
+  winget:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Manifestler
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          $v = $env:VERSION_INPUT.TrimStart('v')
+          if (-not $v) { $v = (gh release view --repo ${{ github.repository }} --json tagName -q .tagName).TrimStart('v') }
+          "VERSION=$v" >> $env:GITHUB_ENV
+          $dir = python packaging/winget.py $v dist/winget
+          if ($LASTEXITCODE) { throw 'packaging/winget.py failed' }
+          "MANIFEST=$dir" >> $env:GITHUB_ENV
+          Get-ChildItem $dir | ForEach-Object { "----- $($_.Name)"; Get-Content $_.FullName }
+      - name: winget
+        run: |
+          if (-not (Get-Command winget -ErrorAction SilentlyContinue)) {
+            Install-Module Microsoft.WinGet.Client -Force -Scope CurrentUser -Repository PSGallery
+            Repair-WinGetPackageManager -AllUsers -Latest -Force
+          }
+          winget --version
+
+      - name: winget validate
+        run: |
+          $out = winget validate --manifest $env:MANIFEST --disable-interactivity | Out-String
+          $out
+          # warnings (shown above) give a non-zero code too; only errors fail the step
+          if ($LASTEXITCODE -and $out -notmatch 'succeeded with warnings') { throw "winget validate: $LASTEXITCODE" }
+
+      - name: winget install (yerel manifestten)
+        run: |
+          winget settings --enable LocalManifestFiles
+          winget install --manifest $env:MANIFEST --accept-package-agreements --accept-source-agreements --disable-interactivity --silent
+          if ($LASTEXITCODE) { throw "winget install: $LASTEXITCODE" }
+          $code = (Select-String -Path (Join-Path $env:MANIFEST 'ipeq32.AIUsage.installer.yaml') -Pattern "^ProductCode:\s*'?([^'\s]+)").Matches[0].Groups[1].Value
+          $key = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\$code"
+          if (-not (Test-Path $key)) { throw "no uninstall entry under the manifest's ProductCode $code" }
+          $entry = Get-ItemProperty $key
+          $entry | Format-List DisplayName, DisplayVersion, Publisher, InstallLocation
+          if ($entry.DisplayVersion -ne $env:VERSION) { throw "installed $($entry.DisplayVersion), expected $env:VERSION" }
+          "PRODUCT_KEY=$key" >> $env:GITHUB_ENV
+
+      - name: winget uninstall
+        run: |
+          Get-Process -Name ai-usage -ErrorAction SilentlyContinue | Stop-Process -Force
+          winget uninstall --manifest $env:MANIFEST --accept-source-agreements --disable-interactivity --silent
+          if ($LASTEXITCODE) { throw "winget uninstall: $LASTEXITCODE" }
+          for ($i = 0; $i -lt 60 -and (Test-Path $env:PRODUCT_KEY); $i++) { Start-Sleep 1 }
+          if (Test-Path $env:PRODUCT_KEY) { throw 'still installed' }
+          'removed'
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: winget-manifests
+          path: dist/winget
