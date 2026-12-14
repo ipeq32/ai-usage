@@ -1,8 +1,8 @@
 # Tries the two ways to install AI Usage on Windows without a browser download, against a published
 # release, on GitHub's Windows machines: the one-line PowerShell install (kur.ps1, fetched from
 # raw.githubusercontent.com exactly as a user would) and the winget manifests of packaging/winget.py
-# (validated, installed and removed with winget from the local files). Runs by hand and after each
-# release is published; the manifests are kept as an artifact for the winget-pkgs submission.
+# (validated, installed and removed with winget from the local files). Runs by hand, after each
+# release is published and when one of these files changes; the manifests are kept as an artifact for the winget-pkgs submission.
 name: Windows kurulum
 
 on:
@@ -14,6 +14,8 @@ on:
         default: ''
   release:
     types: [published]
+  push:
+    paths: [kur.ps1, packaging/winget.py, .github/workflows/windows-kurulum.yml]
 
 permissions:
   contents: read
