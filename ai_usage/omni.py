@@ -152,6 +152,23 @@ def analytics(report, address, data):
             report.days.extend(day_row(model_key, 'tokens', row.get('date'), row[model]))
 
 
+class Unreachable(SourceError):
+    """OmniRoute gave no usable answer: down, not answering in time, or not JSON (not a refused key)."""
+
+
+def failure(error, timeout):
+    """Why a read failed, in words that tell the cases apart: OmniRoute down (refused), running but
+    not answering (timeout: busy or frozen), or answering with something that is not JSON."""
+    reason = getattr(error, 'reason', None)
+    if isinstance(error, TimeoutError) or isinstance(reason, TimeoutError):
+        return f'OmniRoute {timeout:g} saniye içinde yanıt vermedi; çalışıyor ama meşgul ya da donmuş olabilir.'
+    if isinstance(error, ConnectionRefusedError) or isinstance(reason, ConnectionRefusedError):
+        return "OmniRoute'a bağlanılamadı (bağlantı reddedildi); kapalı ya da yeniden başlıyor olabilir."
+    if isinstance(error, ValueError):
+        return 'OmniRoute geçerli JSON göndermedi.'
+    return 'OmniRoute yanıt vermedi.'
+
+
 class OmniClient:
     """Read-only client for an OmniRoute server's management API (GET requests only).
 
@@ -183,8 +200,8 @@ class OmniClient:
             if error.code == 403:
                 raise SourceError('OmniRoute anahtarı reddedildi veya yetkisi yetmiyor (HTTP 403).') from None
             raise SourceError(f'OmniRoute HTTP {error.code}.') from None
-        except (URLError, OSError, ValueError):
-            raise SourceError('OmniRoute yanıt vermedi veya geçerli JSON göndermedi.') from None
+        except (URLError, OSError, ValueError) as error:
+            raise Unreachable(failure(error, self.timeout)) from None
         if expected is not None and not isinstance(parsed, expected):
             raise SourceError('Beklenmeyen OmniRoute yanıtı; sürümü kontrol edin.')
         return parsed

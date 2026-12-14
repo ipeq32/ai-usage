@@ -17,7 +17,7 @@ from . import quota as quota_sources
 from . import routers as router_kinds
 from .local import SourceError, profile_dir, read_codex
 from .model import Account, Report, Window, digest, fresh, pace, summary
-from .omni import read_omni
+from .omni import Unreachable, read_omni
 from .providers import APIS, gemini_accounts, opencode_accounts, read_api, read_dashboard, reuse
 from .scanner import TokenStore
 from .storage import Store, read_json, write_json
@@ -454,6 +454,30 @@ def quota_job(provider, connection, secret, cache, now, pacer=None, floor=60):
     return report
 
 
+_omni_last = {}                 # address -> (when, the accounts of the last read that worked)
+_omni_lock = threading.Lock()
+
+
+def omni_job(address, token, now=None):
+    """OmniRoute's accounts. When OmniRoute gives no usable answer (busy, restarting, or the computer
+    just woke up), the last good accounts stay on screen, marked stale with the reason, instead of
+    their cards dropping until the next read. Only for that kind of failure (a refused key is said
+    at once) and only while the last good read is within OmniRoute's own freshness window. Kept in
+    memory: right after the app starts there is nothing to keep, and the failure is a note."""
+    now = now or time.time()
+    try:
+        report = read_omni(address, token, False)
+    except Unreachable as error:
+        with _omni_lock:
+            at, last = _omni_last.get(address, (0, []))
+        if not last or now - at > max(account.max_age for account in last):
+            raise
+        return Report(accounts=[replace(account, stale=True, note=str(error)) for account in last])
+    with _omni_lock:
+        _omni_last[address] = (now, [replace(account) for account in report.accounts])
+    return report
+
+
 def router_limits_job(kind, router, token):
     """Quotas and budgets a router reports (a key's budget, upstream accounts)."""
     rid = router.get('id')
@@ -538,7 +562,7 @@ def collect_limits(cfg, root, secrets, cache=None, parts=('local', 'omni')):
             jobs[pool.submit(gemini_accounts)] = 'Gemini CLI'
             jobs[pool.submit(reuse, 'opencode', 900, opencode_accounts)] = 'OpenCode'
         if cfg.get('omni') and 'omni' in parts:
-            jobs[pool.submit(read_omni, cfg['omni'], secrets.get('omni_token', ''), False)] = 'OmniRoute'
+            jobs[pool.submit(omni_job, cfg['omni'], secrets.get('omni_token', ''))] = 'OmniRoute'
         if (cfg.get('snapshot') or cfg.get('codexbar')) and local:
             snapshot = cfg.get('snapshot', '')
             jobs[pool.submit(reuse, ('dashboard', snapshot), 0 if snapshot else 300, read_dashboard,
@@ -579,20 +603,63 @@ def collect_limits(cfg, root, secrets, cache=None, parts=('local', 'omni')):
 ICON_WINDOWS = {'both': (300, 10080), 'session': (300,), 'weekly': (10080,)}
 
 
+def used_up(account, now):
+    """None while the account can be used; once a current 5-hour or weekly window is used up, when it
+    opens again (the latest such reset; 0 when the source gives none). Every general window counts,
+    whatever kinds the icon shows: a full weekly limit stops the 5-hour one too."""
+    resets = [window.reset or 0 for window in account.windows
+              if window.general and window.minutes in (300, 10080) and window.remaining < 0.5
+              and fresh(account, window, now)]
+    if not resets:
+        return None
+    return 0 if 0 in resets else max(resets)
+
+
+def tightest(accounts, now, excluded=(), windows='both'):
+    """The window the icon reads in 'min' mode and the Limits tab shows on top, or None.
+
+    Of every included account with a current measurement, the general 5-hour and weekly windows
+    (or only one kind, see ``windows``) count, and the least remaining wins. An account whose 5-hour
+    or weekly limit is used up cannot be used until it resets: while another account still can, it
+    is skipped, so the number follows what can still be used instead of staying at 0. With every
+    account used up, the one that opens first is shown at 0. Monthly quotas and balances never
+    count: their percentages do not compare with these.
+
+    Returns {'account', 'window', 'skipped' (accounts left out as used up), 'opens' (when the first
+    of them opens again, or None), 'all_used'}."""
+    kinds = ICON_WINDOWS.get(windows, ICON_WINDOWS['both'])
+    found = [(account, window) for account in accounts if account.key not in excluded and not account.stale
+             for window in account.windows if window.general and window.minutes in kinds
+             and fresh(account, window, now)]
+    if not found:
+        return None
+    closed = {account.key: used_up(account, now) for account, _ in found}
+    usable = [pair for pair in found if closed[pair[0].key] is None]
+    if usable:
+        account, window = min(usable, key=lambda pair: pair[1].remaining)
+        skipped = {key for key, opens in closed.items() if opens is not None}
+        times = [closed[key] for key in skipped if closed[key]]
+        return {'account': account, 'window': window, 'skipped': len(skipped),
+                'opens': min(times) if times else None, 'all_used': False}
+    # every account is used up: the one that opens first, at the window that keeps it shut (it may
+    # be of a kind the icon does not show: a full weekly limit with the icon on sessions reads 0)
+    account = min({account.key: account for account, _ in found}.values(), key=lambda item: closed[item.key] or float('inf'))
+    spent = [window for window in account.windows if window.general and window.minutes in (300, 10080)
+             and window.remaining < 0.5 and fresh(account, window, now)]
+    window = max(spent, key=lambda item: item.reset or 0)
+    return {'account': account, 'window': window, 'skipped': 0, 'opens': closed[account.key] or None, 'all_used': True}
+
+
 def icon_value(accounts, now, mode='min', minutes=300, excluded=(), windows='both'):
     """Number for the tray icon: remaining percent, or None when nothing current is known.
-
-    It is chosen automatically: of every included account with a current measurement, the
-    general 5-hour and weekly windows (or only one kind, see ``windows``) count. Monthly
-    quotas and balances never drive the icon: their percentages do not compare with these."""
+    'min' reads the window ``tightest`` picks; 'average' averages every included account (a used-up
+    one counts as 0 there: it is the share of the whole that is left)."""
     kinds = ICON_WINDOWS.get(windows, ICON_WINDOWS['both'])
     if mode == 'average':
         value, _, count = summary(accounts, kinds[0] if len(kinds) == 1 else minutes, now, excluded)
         return value
-    values = [window.remaining for account in accounts if account.key not in excluded and not account.stale
-              for window in account.windows if window.general and window.minutes in kinds
-              and fresh(account, window, now)]
-    return int(min(values) + 0.5) if values else None
+    chosen = tightest(accounts, now, excluded, windows)
+    return int(chosen['window'].remaining + 0.5) if chosen else None
 
 
 # Tokens ------------------------------------------------------------------------------

@@ -19,7 +19,7 @@ from .model import Report, fresh, pace
 from .omni import combo_aliases, traffic, whoami
 from .model import digest
 from .service import (account_json, agents_detected, catalog, combine, hidden, icon_value, local_detected, profiles,
-                      save_secrets, save_settings)
+                      save_secrets, save_settings, tightest)
 from .storage import read_json, write_json
 
 ALIAS_INTERVAL = 1800   # seconds between OmniRoute call-log reads for combo aliases
@@ -356,7 +356,16 @@ class Backend(QObject):
                      for window in account.windows if window.general and fresh(account, window, now)]
             if parts:
                 lines.append(f'{account.provider} {account.plan}: ' + ' · '.join(parts))
-        self.icon = {'value': value, 'lines': lines[:12] or [self.t('tray.none')]}
+        lines = lines[:12] or [self.t('tray.none')]
+        # the window the Limits tab shows on top: the same choice as the icon's 'min' mode
+        chosen = tightest(report.accounts, now, excluded, self.cfg.get('icon_window', 'both'))
+        top = None
+        if chosen:
+            top = {'key': chosen['account'].key, 'window': chosen['account'].windows.index(chosen['window']),
+                   'skipped': chosen['skipped'], 'opens': chosen['opens'], 'allUsed': chosen['all_used']}
+            if chosen['skipped'] and self.cfg.get('icon', 'min') == 'min':      # 'average' counts them
+                lines.append(self.t('tray.skipped', chosen['skipped']))
+        self.icon = {'value': value, 'lines': lines, 'tightest': top}
         if self.on_icon is not None:
             self.on_icon(value, '\n'.join(self.icon['lines']))
 
@@ -478,7 +487,15 @@ class Backend(QObject):
                     except OSError:
                         pass
                 self.refresh_tokens(reprice=True)
-        self.omni = {key: value for key, value in result.items() if key in ('traffic', 'error')}
+        # one missed read (OmniRoute busy for a moment, or the computer just woke up) keeps the last
+        # traffic and says nothing; the error shows once the next read fails too
+        if 'error' in result and 'traffic' not in result:
+            self._omni_misses = getattr(self, '_omni_misses', 0) + 1
+            kept = {'traffic': self.omni['traffic']} if 'traffic' in (self.omni or {}) else {}
+            self.omni = {**kept, 'error': result['error']} if self._omni_misses >= 2 or not kept else kept
+        else:
+            self._omni_misses = 0
+            self.omni = {key: value for key, value in result.items() if key in ('traffic', 'error')}
         self.router_traffic, self.router_errors = result.get('routers', {}), result.get('router_errors', {})
         self.publish()
         if self._pending_omni:

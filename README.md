@@ -23,6 +23,7 @@ Claude Code, Codex (ChatGPT), OmniRoute ve diğer AI araçları için **abonelik
 - Bildirimler: bir pencere %80 ve %95'e ulaştığında ve bu hızla sıfırlanmadan önce dolacağı anlaşıldığında.
 - API anahtarları ve diğer araçların oturumları: aylık kotalar, kredi ve para bakiyeleri, harcamalar. Aylık kotalar ve bakiyeler panel sayısına girmez.
 - Limitler sağlayıcıya ve kaynağa göre (yerel, yönlendirici, API) süzülebilir.
+- OmniRoute bir an yanıt vermezse (meşgul, yeniden başlıyor ya da bilgisayar yeni uyandı) kartları kaybolmaz: son değerler "eski" olarak durur ve nedeni yazar. Hata türü ayrı söylenir: bağlantı reddedildiyse OmniRoute kapalıdır ya da yeniden başlıyordur, süre dolduysa çalışıyor ama meşgul ya da donmuştur. Trafik görünümü tek bir kaçırılmış okumada hata göstermez; art arda ikinci okuma da başarısız olursa gösterir.
 - Aynı hesap hem bu bilgisayarda hem OmniRoute gibi bir yönlendiricide okunuyorsa tek kart olarak görünür; kartın sağ üstünde her kaynağın rozeti (ör. *Yerel* ve *OmniRoute*) yan yana durur. Değerler, çalıştığı sürece bu bilgisayardaki okumadan gelir; o hata verirse ya da eskirse yönlendiricinin değerleri gösterilir (rozetin üstüne gelince hangisi olduğu yazar). *İkona kat* kopyaların hepsini birlikte açıp kapatır (1.4.5).
 
 **Tokenlar** (yerel CLI kayıtlarından)
@@ -161,7 +162,7 @@ ai-usage --service                  # arayüzsüz servis (Plasma bileşeni bunu 
 
 ## Sayılar nasıl hesaplanır
 
-- **Panel / tepsi sayısı:** Ayarlara göre ya *en kısıtlı pencere* (varsayılan) ya da *hesap ortalaması* gösterilir. Yalnızca genel 5 saatlik ve haftalık pencereler sayılır; model özelindeki pencereler ayrı gösterilir. Eski veya süresi geçmiş ölçümler sayıya katılmaz; “İkona kat” anahtarıyla hesap hariç tutulabilir. Halkasız `–` güncel ölçüm olmadığını gösterir.
+- **Panel / tepsi sayısı:** Ayarlara göre ya *en kısıtlı pencere* (varsayılan) ya da *hesap ortalaması* gösterilir. Yalnızca genel 5 saatlik ve haftalık pencereler sayılır; model özelindeki pencereler ayrı gösterilir. Eski veya süresi geçmiş ölçümler sayıya katılmaz; “İkona kat” anahtarıyla hesap hariç tutulabilir. *En kısıtlı pencere* modunda 5 saatlik ya da haftalık limiti dolmuş (%0) bir hesap, kullanılabilir başka hesap olduğu sürece sayılmaz: sayı hâlâ kullanılabilenleri gösterir, Limitler'deki halkanın altında kaç hesabın dolu olduğu ve ilkinin ne zaman açılacağı yazar. Hepsi doluysa sayı 0 olur. *Hesap ortalaması* modunda dolmuş hesap 0 olarak ortalamaya girer. Halkasız `–` güncel ölçüm olmadığını gösterir.
 - **Token sayımı:** Claude Code'da bir yanıt birden çok satıra yazılır; aynı yanıt (mesaj kimliği + istek kimliği) bir kez sayılır. Codex sayaçları birikimlidir; aradaki fark alınır, devam ettirilen oturumlar ikinci kez sayılmaz. Mesaj içerikleri okunmaz ve saklanmaz.
 - **Maliyet:** model fiyatı × (girdi, çıktı, önbellek okuma, 5 dk ve 1 saatlik önbellek yazma). Fiyatlar günde bir LiteLLM'in herkese açık listesinden güncellenir; çevrimdışıyken yerleşik liste kullanılır. Uzun bağlam ek ücretleri uygulanmaz.
 

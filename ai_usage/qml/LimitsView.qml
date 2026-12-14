@@ -48,7 +48,14 @@ Flickable {
     // the window that drives the tray number: least remaining among current, included windows
     // of the kinds chosen for the icon in the settings
     readonly property var kinds: settings.icon_window === "session" ? [300] : settings.icon_window === "weekly" ? [10080] : [300, 10080]
+    // The service picks it, as for the icon: a used-up account is skipped while another one can
+    // still be used. Worked out here only when an older service does not send its choice.
+    readonly property var picked: st.icon && st.icon.tightest ? st.icon.tightest : null
     readonly property var tightest: {
+        if (picked) {
+            var hit = accounts.filter(function (a) { return a.key === picked.key })[0]
+            if (hit && hit.windows[picked.window]) return { a: hit, w: hit.windows[picked.window] }
+        }
         var best = null
         for (var i = 0; i < accounts.length; i++) {
             var a = accounts[i]
@@ -79,10 +86,11 @@ Flickable {
             readonly property color tone: remain <= 10 ? Theme.bad : remain <= 30 ? Theme.warn : Theme.good
             Item {
                 width: parent.width
-                height: 64
+                height: Math.max(64, heroText.height)
                 Ring {
                     id: gauge
                     width: 64; height: 64
+                    anchors.verticalCenter: parent.verticalCenter
                     value: hero.remain
                     color: hero.tone
                 }
@@ -93,6 +101,7 @@ Flickable {
                     tone: "ink"; strong: true; size: Theme.heading
                 }
                 Column {
+                    id: heroText
                     anchors.left: gauge.right; anchors.leftMargin: Theme.s4
                     anchors.right: parent.right
                     anchors.verticalCenter: parent.verticalCenter
@@ -109,6 +118,19 @@ Flickable {
                         visible: text !== ""
                         text: view.tightest && view.tightest.w.reset ? I18n.t("limits.resetsShort", Fmt.span(view.tightest.w.reset - view.now)) : ""
                         tone: "mute"; size: Theme.caption
+                    }
+                    T {
+                        // used-up accounts the number leaves out, and when the first one opens again
+                        objectName: "skippedLine"
+                        width: parent.width
+                        visible: text !== ""
+                        readonly property var p: view.picked
+                        readonly property bool timed: !!(p && p.opens && p.opens > view.now)
+                        text: !p ? "" : p.allUsed ? (timed ? I18n.t("limits.allUsed", Fmt.span(p.opens - view.now)) : "")
+                              : !p.skipped ? "" : timed ? I18n.t("limits.skipped", p.skipped, Fmt.span(p.opens - view.now))
+                              : I18n.t("limits.skippedNoTime", p.skipped)
+                        tone: "mute"; size: Theme.caption
+                        wrapMode: Text.Wrap
                     }
                 }
             }
