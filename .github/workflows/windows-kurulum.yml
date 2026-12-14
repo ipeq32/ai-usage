@@ -116,15 +116,35 @@ jobs:
           if ($LASTEXITCODE) { throw 'packaging/winget.py failed' }
           "MANIFEST=$dir" >> $env:GITHUB_ENV
           Get-ChildItem $dir | ForEach-Object { "----- $($_.Name)"; Get-Content $_.FullName }
-      - name: winget
+      # The runner's winget (1.11 in December 2026) predates the manifest schema winget-pkgs uses now,
+      # and updating it on Windows Server fails, so the files are checked against the schema itself.
+      - name: Manifest şeması (1.28.0)
         run: |
-          # the runner's winget is old (1.11 in December 2026) and does not know the current manifest schema
-          Install-Module Microsoft.WinGet.Client -Force -Scope CurrentUser -Repository PSGallery
-          Repair-WinGetPackageManager -AllUsers -Latest -Force
-          winget --version
+          python -m pip install --quiet --disable-pip-version-check jsonschema pyyaml
+          $check = Join-Path $env:RUNNER_TEMP 'winget_schema.py'
+          @'
+          import json, pathlib, sys, urllib.request
+          import jsonschema, yaml
+          BASE = 'https://raw.githubusercontent.com/microsoft/winget-cli/master/schemas/JSON/manifests/v1.28.0/'
+          failed = False
+          for path in sorted(pathlib.Path(sys.argv[1]).glob('*.yaml')):
+              doc = yaml.load(path.read_text(encoding='utf-8'), Loader=yaml.BaseLoader)  # every value a string, as winget reads it
+              kind = doc['ManifestType']
+              with urllib.request.urlopen(f'{BASE}manifest.{kind}.1.28.0.json', timeout=30) as reply:
+                  schema = json.load(reply)
+              errors = list(jsonschema.validators.validator_for(schema)(schema).iter_errors(doc))
+              for error in errors:
+                  print(f'{path.name}: {"/".join(map(str, error.path)) or "(root)"}: {error.message}')
+              print(f'{path.name}: {kind} {"FAILED" if errors else "ok"}')
+              failed = failed or bool(errors)
+          sys.exit(1 if failed else 0)
+          '@ | Set-Content -LiteralPath $check -Encoding utf8
+          python $check $env:MANIFEST
+          if ($LASTEXITCODE) { throw 'the manifests do not match the winget schema' }
 
       - name: winget validate
         run: |
+          winget --version
           $out = winget validate --manifest $env:MANIFEST --disable-interactivity | Out-String
           $out
           # warnings (shown above) give a non-zero code too; only errors fail the step
