@@ -152,10 +152,36 @@ jobs:
           $global:LASTEXITCODE = 0   # the runner ends a pwsh step with the last native exit code
 
       - name: winget install (yerel manifestten)
+        timeout-minutes: 12
         run: |
           winget settings --enable LocalManifestFiles
-          winget install --manifest $env:MANIFEST --accept-package-agreements --accept-source-agreements --disable-interactivity --silent
-          if ($LASTEXITCODE) { throw "winget install: $LASTEXITCODE" }
+          $wargs = @('install', '--manifest', $env:MANIFEST, '--accept-package-agreements', '--accept-source-agreements', '--disable-interactivity', '--silent')
+          # A local manifest is not a trusted source: winget may mark the installer it downloads as coming
+          # from the internet, and Windows then asks "Open File - Security Warning" before it starts an
+          # unsigned file. Nobody can answer that on a build machine, so record the mark and the windows,
+          # then let .exe files start without the question on this machine and install again.
+          $p = Start-Process winget -ArgumentList $wargs -PassThru -NoNewWindow
+          if ($p.WaitForExit(120000)) {
+            if ($p.ExitCode) { throw "winget install: $($p.ExitCode)" }
+          } else {
+            '--- winget still running after 2 minutes'
+            Get-ChildItem (Join-Path $env:TEMP 'WinGet') -Recurse -Filter *.exe -ErrorAction SilentlyContinue | ForEach-Object {
+              $mark = (Get-Content -LiteralPath $_.FullName -Stream Zone.Identifier -ErrorAction SilentlyContinue) -join ' '
+              "$($_.FullName): $(if ($mark) { $mark } else { 'no Zone.Identifier' })"
+            }
+            Get-Process | Where-Object MainWindowTitle | Format-Table ProcessName, Id, MainWindowTitle -AutoSize | Out-String
+            Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -like "$env:TEMP\WinGet\*" } | ForEach-Object {
+              "installer process: $($_.ProcessId) $($_.ExecutablePath)"; Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue
+            }
+            Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+            Start-Sleep 3
+            $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Policies\Associations'
+            New-Item -Path $key -Force | Out-Null
+            Set-ItemProperty -Path $key -Name LowRiskFileTypes -Value '.exe'
+            '--- .exe set as a low-risk file type on this machine; installing again'
+            winget @wargs
+            if ($LASTEXITCODE) { throw "winget install: $LASTEXITCODE" }
+          }
           $code = (Select-String -Path (Join-Path $env:MANIFEST 'ipeq32.AIUsage.installer.yaml') -Pattern "^ProductCode:\s*'?([^'\s]+)").Matches[0].Groups[1].Value
           $key = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\$code"
           if (-not (Test-Path $key)) { throw "no uninstall entry under the manifest's ProductCode $code" }
