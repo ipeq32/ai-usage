@@ -2,6 +2,7 @@
 #   pyinstaller --noconfirm packaging/ai-usage.spec
 # Result: dist/ai-usage/ (one folder). Windows gets a console twin (ai-usage-cli.exe) for the
 # command line; macOS gets dist/AI Usage.app.
+import os
 import re
 import sys
 from pathlib import Path
@@ -10,6 +11,12 @@ ROOT = Path(SPECPATH).parent
 VERSION = re.search(r"__version__ = '([^']+)'", (ROOT / 'ai_usage/__init__.py').read_text()).group(1)
 ICONS = ROOT / 'build/icons'
 WIN, MAC = sys.platform == 'win32', sys.platform == 'darwin'
+
+# macOS: the Developer ID that paketler.yml takes from the repository's secrets, if there is one.
+# PyInstaller then signs every binary and the app with it, with the hardened runtime and a secure
+# timestamp, as Apple's notarization requires. Without it everything gets an ad-hoc signature.
+SIGN = (os.environ.get('MAC_SIGN_IDENTITY') or None) if MAC else None
+ENTITLEMENTS = str(ROOT / 'packaging/entitlements.plist') if SIGN else None
 
 # The controls are always drawn in the Basic style (QQuickStyle.setStyle('Basic')), so the other
 # styles Qt ships are left out.
@@ -48,7 +55,7 @@ elif MAC:
     icon = str(ICONS / 'ai-usage.icns')
 
 programs = [EXE(pyz, a.scripts, [], exclude_binaries=True, name='ai-usage', console=False,
-                icon=icon, upx=False)]
+                icon=icon, upx=False, codesign_identity=SIGN, entitlements_file=ENTITLEMENTS)]
 if WIN:
     programs.append(EXE(pyz, a.scripts, [], exclude_binaries=True, name='ai-usage-cli', console=True,
                         icon=icon, upx=False))

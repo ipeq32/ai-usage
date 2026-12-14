@@ -43,7 +43,8 @@ jobs:
       matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     runs-on: ${{ matrix.os }}
     continue-on-error: ${{ matrix.optional }}
-    timeout-minutes: 40
+    # notarization usually takes minutes, but Apple can be slow with a new account
+    timeout-minutes: 90
     defaults:
       run:
         shell: bash
@@ -75,6 +76,38 @@ jobs:
           if [ "$RUNNER_OS" = Linux ]; then xvfb-run -a python -m ai_usage --smoke smoke-source.json
           else python -m ai_usage --smoke smoke-source.json; fi
           cat smoke-source.json
+
+      # macOS: the Developer ID certificate from the repository's secrets goes into a keychain of
+      # its own for this run; packaging/ai-usage.spec signs with it. Without the secret the app gets
+      # an ad-hoc signature as before, and macOS asks once before opening it.
+      - name: Developer ID (macOS)
+        if: runner.os == 'macOS'
+        env:
+          MAC_CERT_P12: ${{ secrets.MAC_CERT_P12 }}
+          MAC_CERT_PASSWORD: ${{ secrets.MAC_CERT_PASSWORD }}
+        run: |
+          if [ -z "$MAC_CERT_P12" ]; then
+            echo "::warning::No Developer ID in the secrets: the macOS app is signed ad hoc and is not notarized"
+            exit 0
+          fi
+          keychain="$RUNNER_TEMP/signing.keychain-db"
+          pass=$(openssl rand -hex 24)
+          printf '%s' "$MAC_CERT_P12" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security create-keychain -p "$pass" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$pass" "$keychain"
+          # the intermediate certificate, so the signature carries the whole chain
+          curl -fsSL -o "$RUNNER_TEMP/DeveloperIDG2CA.cer" https://www.apple.com/certificateauthority/DeveloperIDG2CA.cer
+          security import "$RUNNER_TEMP/DeveloperIDG2CA.cer" -k "$keychain" || true
+          security import "$RUNNER_TEMP/cert.p12" -k "$keychain" -P "$MAC_CERT_PASSWORD" -T /usr/bin/codesign
+          rm -f "$RUNNER_TEMP/cert.p12"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$pass" "$keychain" > /dev/null
+          security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
+          identity=$(security find-identity -v -p codesigning "$keychain" | awk '/"Developer ID Application/ {print $2; exit}')
+          if [ -z "$identity" ]; then echo "::error::The certificate holds no Developer ID Application identity"; exit 1; fi
+          security find-identity -v -p codesigning "$keychain" | sed -n 's/.*"\(Developer ID Application.*\)"/signing as: \1/p'
+          echo "MAC_SIGN_IDENTITY=$identity" >> "$GITHUB_ENV"
+          echo "PYINSTALLER_STRICT_BUNDLE_CODESIGN_ERROR=1" >> "$GITHUB_ENV"
 
       - run: pyinstaller --noconfirm packaging/ai-usage.spec
 
@@ -140,13 +173,57 @@ jobs:
       - name: macOS disk image
         if: runner.os == 'macOS'
         run: |
-          # one ad-hoc signature over the whole bundle: macOS then says "unidentified developer"
-          # (Open Anyway works) instead of calling a downloaded app damaged
-          codesign --force --deep --sign - "dist/AI Usage.app"
+          dmg="dist/AI-Usage-$VERSION-mac-${{ matrix.arch }}.dmg"
+          if [ -n "${MAC_SIGN_IDENTITY:-}" ]; then
+            # PyInstaller signed it with the Developer ID: check the whole bundle before packing it
+            codesign --verify --deep --strict --verbose=2 "dist/AI Usage.app"
+            codesign -dv --verbose=2 "dist/AI Usage.app" 2>&1 | grep -E '^(Authority|TeamIdentifier|Timestamp|CodeDirectory)'
+          else
+            # one ad-hoc signature over the whole bundle: macOS then says "unidentified developer"
+            # (Open Anyway works) instead of calling a downloaded app damaged
+            codesign --force --deep --sign - "dist/AI Usage.app"
+          fi
           mkdir -p build/dmg
           cp -R "dist/AI Usage.app" build/dmg/
           ln -s /Applications build/dmg/Applications
-          hdiutil create -volname "AI Usage" -srcfolder build/dmg -ov -format UDZO "dist/AI-Usage-$VERSION-mac-${{ matrix.arch }}.dmg"
+          hdiutil create -volname "AI Usage" -srcfolder build/dmg -ov -format UDZO "$dmg"
+          if [ -n "${MAC_SIGN_IDENTITY:-}" ]; then
+            codesign --force --timestamp --sign "$MAC_SIGN_IDENTITY" "$dmg"
+          fi
+
+      # Apple checks the signed disk image and the app in it; its ticket is then stapled to the
+      # image, so Gatekeeper opens it without asking (offline too). A new Apple account can wait
+      # a long time for its first notarization: the step gives up after 45 minutes.
+      - name: Notarize (macOS)
+        if: runner.os == 'macOS' && env.MAC_SIGN_IDENTITY != ''
+        env:
+          NOTARY_KEY: ${{ secrets.APPLE_API_KEY_P8 }}
+          NOTARY_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          NOTARY_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          NOTARY_APPLE_ID: ${{ secrets.APPLE_ID }}
+          NOTARY_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          NOTARY_TEAM: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          dmg="dist/AI-Usage-$VERSION-mac-${{ matrix.arch }}.dmg"
+          if [ -n "$NOTARY_KEY" ]; then
+            printf '%s\n' "$NOTARY_KEY" > "$RUNNER_TEMP/AuthKey.p8"
+            auth=(--key "$RUNNER_TEMP/AuthKey.p8" --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER")
+          elif [ -n "$NOTARY_APPLE_ID" ]; then
+            auth=(--apple-id "$NOTARY_APPLE_ID" --password "$NOTARY_PASSWORD" --team-id "$NOTARY_TEAM")
+          else
+            echo "::error::Signed, but no notarization login in the secrets (APPLE_API_KEY_P8 or APPLE_ID)"; exit 1
+          fi
+          xcrun notarytool submit "$dmg" "${auth[@]}" --wait --timeout 45m --output-format json > notary.json || true
+          cat notary.json; echo
+          id=$(jq -r '.id // empty' notary.json); status=$(jq -r '.status // empty' notary.json)
+          if [ "$status" != Accepted ]; then
+            if [ -n "$id" ]; then xcrun notarytool log "$id" "${auth[@]}" || true; fi
+            echo "::error::Notarization did not pass: ${status:-no answer}"; exit 1
+          fi
+          xcrun stapler staple "$dmg"
+          xcrun stapler validate "$dmg"
+          spctl --assess --type open --context context:primary-signature -vv "$dmg"
+          rm -f "$RUNNER_TEMP/AuthKey.p8"
       - name: Install and smoke test (macOS)
         if: runner.os == 'macOS'
         run: |
@@ -156,7 +233,20 @@ jobs:
           exe="/Applications/AI Usage.app/Contents/MacOS/ai-usage"
           AI_USAGE_SMOKE_MS=6000 "$exe" --smoke smoke-installed.json
           python packaging/check_smoke.py smoke-source.json smoke-installed.json "$exe"
-          codesign --verify --deep --strict "/Applications/AI Usage.app" && echo "signature ok (ad hoc)"
+          codesign --verify --deep --strict "/Applications/AI Usage.app"
+          if [ -n "${MAC_SIGN_IDENTITY:-}" ]; then
+            # what a downloaded copy meets: Gatekeeper must accept it as notarized Developer ID
+            spctl --assess --type execute -vv "/Applications/AI Usage.app" 2>&1 | tee spctl.txt || true
+            if ! grep -q 'source=Notarized Developer ID' spctl.txt; then
+              # a build machine with Gatekeeper turned off answers "override=security disabled":
+              # then at least the signer must be the Developer ID (the stapled image passed above)
+              grep -q 'override=security disabled' spctl.txt || exit 1
+              codesign -dv --verbose=2 "/Applications/AI Usage.app" 2>&1 | grep -q '^Authority=Developer ID Application'
+              echo "::warning::Gatekeeper is off on this build machine; checked the Developer ID signature only"
+            fi
+          else
+            echo "signature ok (ad hoc)"
+          fi
 
       - uses: actions/upload-artifact@v4
         with:
