@@ -367,10 +367,17 @@ def smoke_report(app, main, messages, shot=None):
     checks['tls'] = all(result == 'ok' for result in handshakes.values())
     tls = {'certificates': net.trust_source(), 'built_in': ssl.get_default_verify_paths().openssl_cafile,
            'handshakes': handshakes}
+    graphics = view.quickWindow().rendererInterface().graphicsApi().name if view is not None else None
+    try:
+        import resource
+        peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss     # bytes on macOS, KiB on Linux
+        peak_mb = round(peak / (1 << 20 if sys.platform == 'darwin' else 1 << 10))
+    except ImportError:                                                 # Windows
+        peak_mb = None
     return {'smoke': 'ok' if all(checks.values()) else 'fail', 'version': __version__,
             'platform': sys.platform, 'qt_platform': app.platformName(), 'frozen': autostart.frozen(),
             'checks': checks, 'counts': counts, 'colours': len(colours), 'launch': launch,
-            'tls': tls, 'qml_messages': qml[:20]}
+            'graphics': graphics, 'peak_mb': peak_mb, 'tls': tls, 'qml_messages': qml[:20]}
 
 
 def run(root, demo=False, mode='window', smoke=None):
@@ -383,7 +390,10 @@ def run(root, demo=False, mode='window', smoke=None):
             f'{text} ({context.file}:{context.line})' if context.file else text))
     # software drawing: a few small views do not need the GPU, and a GL context (Mesa, drivers)
     # costs far more memory than the pixels it saves. QT_QUICK_BACKEND=opengl brings it back.
-    os.environ.setdefault('QT_QUICK_BACKEND', 'software')
+    # macOS keeps Qt's own choice, Metal: on a Retina Mac, software drawing left thin stripes of
+    # earlier frames on the window now and then. QT_QUICK_BACKEND=software brings that back.
+    if sys.platform != 'darwin':
+        os.environ.setdefault('QT_QUICK_BACKEND', 'software')
     from PySide6.QtQuickControls2 import QQuickStyle
     QQuickStyle.setStyle('Basic')  # desktop styles (Plasma, Fusion) must not restyle the controls
     app = QApplication.instance() or QApplication(sys.argv[:1])

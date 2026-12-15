@@ -240,6 +240,10 @@ jobs:
           SSL_CERT_FILE=/nonexistent SSL_CERT_DIR=/nonexistent AI_USAGE_SMOKE_MS=6000 "$exe" --smoke smoke-installed.json
           python packaging/check_smoke.py smoke-source.json smoke-installed.json "$exe"
           jq -e '.tls.certificates == "/etc/ssl/cert.pem"' smoke-installed.json   # the system's bundle did it
+          jq -e '.graphics == "Metal"' smoke-installed.json
+          # for the record: peak memory with Metal against software drawing
+          AI_USAGE_SMOKE_MS=6000 QT_QUICK_BACKEND=software "$exe" --smoke smoke-software.json || true
+          jq -c '{graphics, peak_mb}' smoke-installed.json smoke-software.json || true
           codesign --verify --deep --strict "/Applications/AI Usage.app"
           if [ -n "${MAC_SIGN_IDENTITY:-}" ]; then
             # what a downloaded copy meets: Gatekeeper must accept it as notarized Developer ID
