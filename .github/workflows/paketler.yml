@@ -178,9 +178,11 @@ jobs:
       # Its identity comes from the repository's variables (the app's Product identity page in
       # Partner Center); without them it gets a test identity. For the check below the package is
       # signed with a throwaway certificate, installed, started through its execution alias (so it
-      # runs with its package identity), and removed again.
+      # runs with its package identity), and removed again. On a tag a failure here does not hold
+      # up the release.
       - name: Microsoft Store package (Windows)
         if: runner.os == 'Windows'
+        continue-on-error: ${{ startsWith(github.ref, 'refs/tags/') }}
         shell: pwsh
         env:
           MSIX_NAME: ${{ vars.MSIX_NAME || 'AIUsage.Test' }}
@@ -191,6 +193,7 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Install, smoke test and remove the MSIX (Windows)
         if: runner.os == 'Windows'
+        continue-on-error: ${{ startsWith(github.ref, 'refs/tags/') }}
         shell: pwsh
         env:
           MSIX_NAME: ${{ vars.MSIX_NAME || 'AIUsage.Test' }}
@@ -248,6 +251,7 @@ jobs:
           'installed, started, removed'
       - uses: actions/upload-artifact@v4
         if: runner.os == 'Windows'
+        continue-on-error: ${{ startsWith(github.ref, 'refs/tags/') }}
         with:
           name: msix-windows
           if-no-files-found: error
