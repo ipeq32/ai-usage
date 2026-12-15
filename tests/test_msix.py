@@ -75,6 +75,12 @@ class InsideThePackage(unittest.TestCase):
         if os.name != 'nt':
             self.assertIsNone(autostart.package_family())
 
+    def test_library_search_is_left_alone_outside_a_package(self):
+        self.assertFalse(autostart.package_dll_search())
+        with patch.object(autostart, 'package_family', return_value=None), \
+                patch.object(autostart, 'frozen', return_value=True):
+            self.assertFalse(autostart.package_dll_search())
+
     def test_the_store_updates_it(self):
         with patch.object(autostart, 'package_family', return_value='AIUsage_abc'), \
                 patch.object(autostart, 'frozen', return_value=True):

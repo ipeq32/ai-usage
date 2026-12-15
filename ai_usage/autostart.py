@@ -39,6 +39,26 @@ def package_family():
     return name.value or None
 
 
+_dll_dirs = []   # os.add_dll_directory handles: a directory stays searched while its handle lives
+
+
+def package_dll_search():
+    """Inside an MSIX package Windows looks for a library's dependencies in the package's top
+    folder, the libraries already loaded and System32 only: not PATH, not SetDllDirectory. A Qt
+    plugin then cannot find the Qt libraries it needs, which PyInstaller put in _internal\\PySide6
+    (seen in CI: "qtquickcontrols2basicstyleplugin.dll: The specified module could not be found").
+    Every later load also searches PyInstaller's folders, added with AddDllDirectory."""
+    if not (frozen() and package_family()):
+        return False
+    import ctypes
+    ctypes.WinDLL('kernel32').SetDefaultDllDirectories(0x00001000)   # LOAD_LIBRARY_SEARCH_DEFAULT_DIRS
+    base = Path(getattr(sys, '_MEIPASS', Path(sys.executable).parent))
+    for folder in (base, base / 'PySide6', base / 'shiboken6'):
+        if folder.is_dir():
+            _dll_dirs.append(os.add_dll_directory(str(folder)))
+    return True
+
+
 TRAY_PROGRAM = 'ai-usage-tray'   # the MSIX's StartupTask program: a copy of ai-usage.exe that starts in the tray
 
 
