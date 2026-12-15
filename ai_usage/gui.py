@@ -28,10 +28,12 @@ GOOD, WARN, BAD = '#3fbf7f', '#f2a900', '#ef5350'
 
 
 @lru_cache(maxsize=64)
-def ring_icon(value, dark=True):
-    """Remaining percent as a number inside a ring; '–' when nothing current is known."""
-    ink = QColor('#f4f4f6' if dark else '#101113')
-    track = QColor(255, 255, 255, 70) if dark else QColor(0, 0, 0, 60)
+def ring_icon(value, dark=True, mask=False):
+    """Remaining percent as a number inside a ring; '–' when nothing current is known.
+    dark: the bar the icon sits on is dark. mask: a single-colour template that the system tints
+    to suit its bar (the macOS menu bar); only the alpha counts, so the arc has no colour then."""
+    ink = QColor('#000000') if mask else QColor('#f4f4f6' if dark else '#101113')
+    track = QColor(0, 0, 0, 70) if mask else QColor(255, 255, 255, 70) if dark else QColor(0, 0, 0, 60)
     icon = QIcon()
     for size in (16, 20, 22, 24, 32, 48, 64, 128):
         pixmap = QPixmap(size, size)
@@ -45,7 +47,7 @@ def ring_icon(value, dark=True):
         painter.drawEllipse(circle)
         text = '–' if value is None else str(value)
         if value is not None:
-            tone = QColor(GOOD if value > 30 else WARN if value > 10 else BAD)
+            tone = ink if mask else QColor(GOOD if value > 30 else WARN if value > 10 else BAD)
             painter.setPen(QPen(tone, width, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
             if value > 0:
                 painter.drawArc(circle, 90 * 16, -round(max(value, 2) * 3.6 * 16))
@@ -64,6 +66,7 @@ def ring_icon(value, dark=True):
         painter.drawPath(path)
         painter.end()
         icon.addPixmap(pixmap)
+    icon.setIsMask(mask)    # after the pixmaps: on an empty icon it doesn't stay
     return icon
 
 
@@ -181,6 +184,27 @@ def system_dark(app):
     return app.palette().window().color().lightness() < 128
 
 
+# The macOS menu bar takes a template icon and tints it itself: black on a light bar, white on a
+# dark one. The system's light or dark mode can't tell which: since macOS 26 the bar is clear and
+# follows the wallpaper.
+MENU_BAR_TEMPLATE = sys.platform == 'darwin'
+TASKBAR_KEY = r'Software\Microsoft\Windows\CurrentVersion\Themes\Personalize'
+
+
+def tray_dark(app):
+    """Whether the bar the tray icon sits on is dark. Windows gives the taskbar a light or dark
+    mode of its own (SystemUsesLightTheme), apart from the apps' mode that Qt reports: Windows 10
+    comes with a dark taskbar and light apps. Elsewhere the apps' mode is the best guess."""
+    if sys.platform == 'win32':
+        try:
+            import winreg
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, TASKBAR_KEY) as key:
+                return winreg.QueryValueEx(key, 'SystemUsesLightTheme')[0] == 0
+        except (OSError, ImportError):
+            pass
+    return system_dark(app)
+
+
 class App(QObject):
     """mode: 'window' (opened from the menu), 'tray' (login item) or 'service' (started by the
     Plasma widget over D-Bus). With the widget installed on Plasma there is no tray icon of our
@@ -209,7 +233,7 @@ class App(QObject):
         self.backend.on_reopen_panel = self.reopen_panel
         self.bus = None if demo else bus.register(self.backend)
         if mode != 'service' and not self.backend.plasmoid:
-            self.tray = QSystemTrayIcon(ring_icon(None))
+            self.tray = QSystemTrayIcon(ring_icon(None, tray_dark(app), MENU_BAR_TEMPLATE))
             self.tray.setToolTip('AI Usage')
             self.build_menu()
             self.tray.setContextMenu(self.menu)
@@ -267,7 +291,7 @@ class App(QObject):
         self._icon = (value, tooltip)
         if self.tray is None:
             return
-        icon = ring_icon(value, system_dark(self.app))
+        icon = ring_icon(value, tray_dark(self.app), MENU_BAR_TEMPLATE)
         self.tray.setIcon(icon)
         self.tray.setToolTip(f'AI Usage\n{tooltip}')
         if self.host is not None:
@@ -377,7 +401,8 @@ def smoke_report(app, main, messages, shot=None):
     return {'smoke': 'ok' if all(checks.values()) else 'fail', 'version': __version__,
             'platform': sys.platform, 'qt_platform': app.platformName(), 'frozen': autostart.frozen(),
             'checks': checks, 'counts': counts, 'colours': len(colours), 'launch': launch,
-            'graphics': graphics, 'peak_mb': peak_mb, 'tls': tls, 'qml_messages': qml[:20]}
+            'graphics': graphics, 'peak_mb': peak_mb, 'tls': tls,
+            'tray_mask': main.tray.icon().isMask() if main.tray is not None else None, 'qml_messages': qml[:20]}
 
 
 def run(root, demo=False, mode='window', smoke=None):
