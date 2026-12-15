@@ -53,7 +53,7 @@ MANIFEST = """<?xml version="1.0" encoding="utf-8"?>
          IgnorableNamespaces="uap uap3 desktop rescap">
   <Identity Name={name} Publisher={publisher} Version="{version}" ProcessorArchitecture="x64"/>
   <Properties>
-    <DisplayName>AI Usage</DisplayName>
+    <DisplayName>{display}</DisplayName>
     <PublisherDisplayName>{publisher_name}</PublisherDisplayName>
     <Logo>Assets\\StoreLogo.png</Logo>
     <Description>{description}</Description>
@@ -68,13 +68,13 @@ MANIFEST = """<?xml version="1.0" encoding="utf-8"?>
   </Resources>
   <Applications>
     <Application Id="AIUsage" Executable="ai-usage.exe" EntryPoint="Windows.FullTrustApplication">
-      <uap:VisualElements DisplayName="AI Usage" Description="{description}" BackgroundColor="transparent"
+      <uap:VisualElements DisplayName={display_attr} Description="{description}" BackgroundColor="transparent"
                           Square150x150Logo="Assets\\Square150x150Logo.png" Square44x44Logo="Assets\\Square44x44Logo.png">
-        <uap:DefaultTile ShortName="AI Usage"/>
+        <uap:DefaultTile ShortName={display_attr}/>
       </uap:VisualElements>
       <Extensions>
         <desktop:Extension Category="windows.startupTask" Executable="{tray}" EntryPoint="Windows.FullTrustApplication">
-          <desktop:StartupTask TaskId="AIUsageTray" Enabled="true" DisplayName="AI Usage"/>
+          <desktop:StartupTask TaskId="AIUsageTray" Enabled="true" DisplayName={display_attr}/>
         </desktop:Extension>
         <uap3:Extension Category="windows.appExecutionAlias" Executable="ai-usage-cli.exe" EntryPoint="Windows.FullTrustApplication">
           <uap3:AppExecutionAlias>
@@ -99,13 +99,15 @@ def msix_version(version):
     return '.'.join(map(str, parts + [0]))
 
 
-def manifest(name, publisher, publisher_name, version):
+def manifest(name, publisher, publisher_name, version, display='AI Usage'):
     if not re.fullmatch(r'[A-Za-z0-9.-]{3,50}', name):
         raise ValueError(f'package name: {name!r}')
     if not publisher.startswith('CN='):
         raise ValueError(f'publisher must start with CN=: {publisher!r}')
+    # the Store wants the name reserved in Partner Center here ("AI Usage" itself was taken)
     return MANIFEST.format(name=quoteattr(name), publisher=quoteattr(publisher), publisher_name=escape(publisher_name),
-                           version=msix_version(version), description=DESCRIPTION, tray=TRAY)
+                           version=msix_version(version), description=DESCRIPTION, tray=TRAY,
+                           display=escape(display), display_attr=quoteattr(display))
 
 
 def assets(folder):
@@ -128,13 +130,13 @@ def assets(folder):
     return sorted(path.name for path in folder.iterdir())
 
 
-def layout(name, publisher, publisher_name, version, dist=DIST, out=OUT):
+def layout(name, publisher, publisher_name, version, dist=DIST, out=OUT, display='AI Usage'):
     if not (dist / 'ai-usage.exe').is_file() or not (dist / 'ai-usage-cli.exe').is_file():
         sys.exit(f'no PyInstaller build in {dist}')
     shutil.rmtree(out, ignore_errors=True)
     shutil.copytree(dist, out)
     shutil.copy2(out / 'ai-usage.exe', out / TRAY)
-    (out / 'AppxManifest.xml').write_text(manifest(name, publisher, publisher_name, version), encoding='utf-8')
+    (out / 'AppxManifest.xml').write_text(manifest(name, publisher, publisher_name, version, display), encoding='utf-8')
     return assets(out / 'Assets')
 
 
@@ -165,11 +167,12 @@ def main():
     parser.add_argument('--name', required=True, help='Package/Identity/Name from Partner Center')
     parser.add_argument('--publisher', required=True, help='Package/Identity/Publisher (CN=...)')
     parser.add_argument('--publisher-name', required=True, help='Package/Properties/PublisherDisplayName')
+    parser.add_argument('--display-name', default='AI Usage', help='the name reserved in Partner Center')
     parser.add_argument('--version', help='app version (default: ai_usage/__init__.py)')
     parser.add_argument('--pack', metavar='OUT.msix', help='pack it (Windows, with the Windows SDK)')
     args = parser.parse_args()
     version = args.version or re.search(r"__version__ = '([^']+)'", (ROOT / 'ai_usage/__init__.py').read_text()).group(1)
-    files = layout(args.name, args.publisher, args.publisher_name, version)
+    files = layout(args.name, args.publisher, args.publisher_name, version, display=args.display_name)
     print(f'{OUT}: {msix_version(version)}, {len(files)} icon files')
     if args.pack:
         pack(OUT, args.pack)

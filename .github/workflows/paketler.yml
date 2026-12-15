@@ -188,8 +188,9 @@ jobs:
           MSIX_NAME: ${{ vars.MSIX_NAME || 'AIUsage.Test' }}
           MSIX_PUBLISHER: ${{ vars.MSIX_PUBLISHER || 'CN=AI Usage Test' }}
           MSIX_PUBLISHER_NAME: ${{ vars.MSIX_PUBLISHER_NAME || 'Tunahan İPEK' }}
+          MSIX_DISPLAY_NAME: ${{ vars.MSIX_DISPLAY_NAME || 'AI Usage' }}
         run: |
-          python packaging/msix.py --name $env:MSIX_NAME --publisher $env:MSIX_PUBLISHER --publisher-name $env:MSIX_PUBLISHER_NAME --pack "build\msix-out\AI-Usage-$env:VERSION-x64.msix"
+          python packaging/msix.py --name $env:MSIX_NAME --publisher $env:MSIX_PUBLISHER --publisher-name $env:MSIX_PUBLISHER_NAME --display-name $env:MSIX_DISPLAY_NAME --pack "build\msix-out\AI-Usage-$env:VERSION-x64.msix"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Install, smoke test and remove the MSIX (Windows)
         if: runner.os == 'Windows'

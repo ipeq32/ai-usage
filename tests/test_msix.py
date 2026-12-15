@@ -41,12 +41,19 @@ class Recipe(unittest.TestCase):
         self.assertEqual(identity.getAttribute('Version'), '1.4.10.0')
         self.assertEqual(doc.getElementsByTagName('PublisherDisplayName')[0].firstChild.data, 'Tunahan İPEK & <co>')
         # the StartupTask starts the tray copy, the alias the console twin
-        startup = [e for e in doc.getElementsByTagName('desktop:Extension')
-                   if e.getAttribute('Category') == 'windows.startupTask'][0]
+        startup = next(e for e in doc.getElementsByTagName('desktop:Extension')
+                   if e.getAttribute('Category') == 'windows.startupTask')
         self.assertEqual(Path(startup.getAttribute('Executable')).stem, autostart.TRAY_PROGRAM)
-        alias = [e for e in doc.getElementsByTagName('uap3:Extension')
-                 if e.getAttribute('Category') == 'windows.appExecutionAlias'][0]
+        alias = next(e for e in doc.getElementsByTagName('uap3:Extension')
+                 if e.getAttribute('Category') == 'windows.appExecutionAlias')
         self.assertEqual(alias.getAttribute('Executable'), 'ai-usage-cli.exe')
+
+    def test_the_reserved_name_is_shown(self):
+        text = self.msix.manifest('TunahanPEK.AIUsage', 'CN=ABCD', 'Tunahan İPEK', '1.4.10', display='AIUsage')
+        doc = xml.dom.minidom.parseString(text.encode('utf-8'))
+        self.assertEqual(doc.getElementsByTagName('DisplayName')[0].firstChild.data, 'AIUsage')
+        self.assertEqual(doc.getElementsByTagName('uap:VisualElements')[0].getAttribute('DisplayName'), 'AIUsage')
+        self.assertNotIn('"AI Usage"', text)
 
     def test_identity_values_are_checked(self):
         with self.assertRaises(ValueError):
