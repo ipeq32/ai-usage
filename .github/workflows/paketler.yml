@@ -126,8 +126,12 @@ jobs:
         run: |
           image="$PWD/dist/AI-Usage-$VERSION-linux-x86_64.AppImage"
           chmod +x "$image"
-          AI_USAGE_SMOKE_MS=6000 APPIMAGE_EXTRACT_AND_RUN=1 xvfb-run -a "$image" --smoke smoke-appimage.json
+          # HTTPS as on Arch or Fedora, which lack the certificate folder of this Ubuntu's OpenSSL:
+          # the build machine's own places are hidden, so the app must find the system bundle
+          SSL_CERT_FILE=/nonexistent SSL_CERT_DIR=/nonexistent \
+            AI_USAGE_SMOKE_MS=6000 APPIMAGE_EXTRACT_AND_RUN=1 xvfb-run -a "$image" --smoke smoke-appimage.json
           python packaging/check_smoke.py smoke-source.json smoke-appimage.json "$image"
+          jq -e '.tls.certificates != "built-in"' smoke-appimage.json   # the hidden places really were hidden
 
       # ---- Windows: per-user installer -------------------------------------------------------
       - name: Windows installer
@@ -231,8 +235,11 @@ jobs:
           cp -R "$RUNNER_TEMP/dmg/AI Usage.app" /Applications/
           hdiutil detach "$RUNNER_TEMP/dmg"
           exe="/Applications/AI Usage.app/Contents/MacOS/ai-usage"
-          AI_USAGE_SMOKE_MS=6000 "$exe" --smoke smoke-installed.json
+          # HTTPS as on a user's Mac, which lacks this machine's Python and the certificates its
+          # OpenSSL was built to find: those places are hidden, so the app must use the system's
+          SSL_CERT_FILE=/nonexistent SSL_CERT_DIR=/nonexistent AI_USAGE_SMOKE_MS=6000 "$exe" --smoke smoke-installed.json
           python packaging/check_smoke.py smoke-source.json smoke-installed.json "$exe"
+          jq -e '.tls.certificates == "/etc/ssl/cert.pem"' smoke-installed.json   # the system's bundle did it
           codesign --verify --deep --strict "/Applications/AI Usage.app"
           if [ -n "${MAC_SIGN_IDENTITY:-}" ]; then
             # what a downloaded copy meets: Gatekeeper must accept it as notarized Developer ID

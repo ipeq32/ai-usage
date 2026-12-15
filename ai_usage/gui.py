@@ -1,6 +1,7 @@
 """Tray icon, panel and window around the QML interface (the full app outside Plasma)."""
 
 import os
+import ssl
 import sys
 import time
 from functools import lru_cache
@@ -336,9 +337,10 @@ class App(QObject):
 
 def smoke_report(app, main, messages, shot=None):
     """What --smoke checks in a built package: the window's QML loaded and drew, nothing in the
-    QML complained, the pluggable sources were all packaged, and menus would start this program.
+    QML complained, the pluggable sources were all packaged, menus would start this program, and
+    HTTPS verifies on this machine (a real handshake with the update host and Claude's).
     shot: where to save what the window drew (PNG), to look at by eye."""
-    from . import __version__, logs, quota, routers
+    from . import __version__, logs, net, quota, routers
     view = main.window.view if main.window is not None else None
     image = view.grab().toImage() if view is not None else None
     colours = set()
@@ -359,10 +361,16 @@ def smoke_report(app, main, messages, shot=None):
         'sources': all(counts.values()),
         'launch': launch[-1] == '--tray' and (not autostart.frozen() or launch[0] == autostart.app_executable()),
     }
+    # a second try for a network hiccup; a certificate that does not verify fails both
+    handshakes = {host: (net.handshake(host) and net.handshake(host)) or 'ok'
+                  for host in ('github.com', 'api.anthropic.com')}
+    checks['tls'] = all(result == 'ok' for result in handshakes.values())
+    tls = {'certificates': net.trust_source(), 'built_in': ssl.get_default_verify_paths().openssl_cafile,
+           'handshakes': handshakes}
     return {'smoke': 'ok' if all(checks.values()) else 'fail', 'version': __version__,
             'platform': sys.platform, 'qt_platform': app.platformName(), 'frozen': autostart.frozen(),
             'checks': checks, 'counts': counts, 'colours': len(colours), 'launch': launch,
-            'qml_messages': qml[:20]}
+            'tls': tls, 'qml_messages': qml[:20]}
 
 
 def run(root, demo=False, mode='window', smoke=None):
