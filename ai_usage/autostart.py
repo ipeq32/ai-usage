@@ -5,6 +5,7 @@ import plistlib
 import shutil
 import subprocess
 import sys
+from functools import cache
 from pathlib import Path
 
 APP_ID = 'io.aiusage.Tray'
@@ -15,6 +16,35 @@ DBUS_NAME = 'io.aiusage.Daemon'
 def frozen():
     """A packaged build (PyInstaller): there is no interpreter and no install script."""
     return bool(getattr(sys, 'frozen', False))
+
+
+@cache
+def package_family():
+    """The MSIX package this program runs from (the Microsoft Store build), else None.
+    Windows treats a packaged program differently: its writes to AppData and to HKCU go to a
+    private copy, it starts at sign-in through the package's StartupTask (which the user turns on
+    and off in Windows Settings), and the Store updates it."""
+    if os.name != 'nt':
+        return None
+    import ctypes
+    kernel = ctypes.WinDLL('kernel32')
+    length = ctypes.c_uint32(0)
+    # APPMODEL_ERROR_NO_PACKAGE (15700) for a program that is not packaged; with a package and an
+    # empty buffer, ERROR_INSUFFICIENT_BUFFER (122) and the length the name needs
+    if kernel.GetCurrentPackageFamilyName(ctypes.byref(length), None) != 122:
+        return None
+    name = ctypes.create_unicode_buffer(length.value)
+    if kernel.GetCurrentPackageFamilyName(ctypes.byref(length), name):
+        return None
+    return name.value or None
+
+
+TRAY_PROGRAM = 'ai-usage-tray'   # the MSIX's StartupTask program: a copy of ai-usage.exe that starts in the tray
+
+
+def tray_program():
+    """Started as the package's StartupTask program, which cannot be given --tray."""
+    return frozen() and Path(sys.executable).stem.lower() == TRAY_PROGRAM
 
 
 def app_executable():
@@ -90,7 +120,9 @@ RUN_KEY = r'Software\Microsoft\Windows\CurrentVersion\Run'
 
 
 def supported():
-    return sys.platform.startswith('linux') or sys.platform == 'darwin' or os.name == 'nt'
+    """Whether this program can turn its own login item on and off. Not in the MSIX: a Run value
+    written from there lands in the package's private copy of HKCU and starts nothing."""
+    return sys.platform.startswith('linux') or sys.platform == 'darwin' or (os.name == 'nt' and not package_family())
 
 
 def enabled():
@@ -98,7 +130,7 @@ def enabled():
         return _linux_paths()[1].exists()
     if sys.platform == 'darwin':
         return _mac_plist().exists()
-    if os.name == 'nt':
+    if os.name == 'nt' and not package_family():
         import winreg
         try:
             with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY) as key:
@@ -124,7 +156,7 @@ def enable(skip_plasma=False):
         with open(path, 'wb') as handle:
             plistlib.dump({'Label': APP_ID, 'ProgramArguments': argv, 'RunAtLoad': True,
                            'ProcessType': 'Interactive'}, handle)
-    elif os.name == 'nt':
+    elif os.name == 'nt' and not package_family():
         import winreg
         with winreg.CreateKey(winreg.HKEY_CURRENT_USER, RUN_KEY) as key:
             winreg.SetValueEx(key, 'AI Usage', 0, winreg.REG_SZ, subprocess.list2cmdline(argv))
@@ -137,7 +169,7 @@ def disable():
         _linux_paths()[1].unlink(missing_ok=True)
     elif sys.platform == 'darwin':
         _mac_plist().unlink(missing_ok=True)
-    elif os.name == 'nt':
+    elif os.name == 'nt' and not package_family():
         import winreg
         try:
             with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY, 0, winreg.KEY_SET_VALUE) as key:

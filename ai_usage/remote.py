@@ -194,6 +194,10 @@ class RemoteBackend(QObject):
         if folder:
             QDesktopServices.openUrl(QUrl.fromLocalFile(folder))
 
+    @Slot()
+    def openStartupSettings(self):
+        pass   # the Microsoft Store build only (Windows); there is no window client there
+
     @Slot(str)
     def openWindow(self, tab):
         if tab:

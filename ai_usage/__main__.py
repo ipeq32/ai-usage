@@ -232,7 +232,7 @@ def main(argv=None):
         root.mkdir(parents=True, exist_ok=True, mode=0o700)
         return run_service(root, show='' if args.service or args.tray else 'limits')
     from .gui import run
-    mode = 'tray' if args.tray else 'window'
+    mode = 'tray' if args.tray or autostart.tray_program() else 'window'
     if args.demo:
         with tempfile.TemporaryDirectory() as temporary:
             return run(Path(temporary), demo=True, mode=mode)

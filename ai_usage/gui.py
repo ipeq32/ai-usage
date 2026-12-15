@@ -402,7 +402,9 @@ def smoke_report(app, main, messages, shot=None):
             'platform': sys.platform, 'qt_platform': app.platformName(), 'frozen': autostart.frozen(),
             'checks': checks, 'counts': counts, 'colours': len(colours), 'launch': launch,
             'graphics': graphics, 'peak_mb': peak_mb, 'tls': tls,
-            'tray_mask': main.tray.icon().isMask() if main.tray is not None else None, 'qml_messages': qml[:20]}
+            'tray_mask': main.tray.icon().isMask() if main.tray is not None else None,
+            'package': autostart.package_family(), 'store_update': main.backend.update_state.get('kind') == 'store',
+            'qml_messages': qml[:20]}
 
 
 def run(root, demo=False, mode='window', smoke=None):

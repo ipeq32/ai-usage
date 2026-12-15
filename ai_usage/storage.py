@@ -20,6 +20,21 @@ def data_dir():
     return Path(os.environ.get('AI_USAGE_HOME') or Path(base) / 'ai-usage')
 
 
+def shown_dir(root, package=None):
+    """The folder File Explorer should open for root. A program in an MSIX package (`package`, its
+    family name) writes what it puts in AppData\\Local into the package's LocalCache instead; only
+    the program itself sees it at the AppData path."""
+    local = os.environ.get('LOCALAPPDATA')
+    if not (package and local):
+        return Path(root)
+    try:
+        inside = Path(root).relative_to(local)
+    except ValueError:
+        return Path(root)
+    private = Path(local) / 'Packages' / package / 'LocalCache' / 'Local' / inside
+    return private if private.is_dir() else Path(root)
+
+
 def read_json(path, default):
     try:
         return json.loads(path.read_text(encoding='utf-8'))

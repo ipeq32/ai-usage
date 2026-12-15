@@ -20,7 +20,7 @@ from .omni import combo_aliases, traffic, whoami
 from .model import digest
 from .service import (account_json, agents_detected, catalog, combine, hidden, icon_value, local_detected, profiles,
                       save_secrets, save_settings, tightest)
-from .storage import read_json, write_json
+from .storage import read_json, shown_dir, write_json
 
 ALIAS_INTERVAL = 1800   # seconds between OmniRoute call-log reads for combo aliases
 DETECT_EVERY = 600     # seconds between checks of which tools and agents are installed
@@ -137,6 +137,8 @@ class Backend(QObject):
         self.service_mode = False        # the Plasma widget's background service
         # new versions: see update.py. Off with sample data (demo, smoke).
         self.update_state = {'status': 'idle', 'current': __version__, 'kind': '', 'page': update.PAGE}
+        if autostart.package_family():
+            self.update_state['kind'] = 'store'   # the Store updates it: nothing is checked here
         self._update_info = None
         self._update_failed = None       # a source update that could not be installed (report_update)
         self._update_done.connect(self._apply_update)
@@ -184,6 +186,8 @@ class Backend(QObject):
         cfg = {key: value for key, value in self.cfg.items()}
         cfg['hasOmniToken'] = bool(self.service.secrets.get('omni_token'))
         cfg['autostartSupported'] = autostart.supported() and not self.demo
+        # the Microsoft Store build: Windows Settings turns its StartupTask on and off
+        cfg['autostartStore'] = bool(autostart.package_family()) and not self.demo
         try:
             cfg['autostart'] = autostart.enabled()
         except OSError:
@@ -896,11 +900,17 @@ class Backend(QObject):
 
     @Slot()
     def openDataDir(self):
+        root = shown_dir(self.service.root, autostart.package_family())
         if self.on_open_dir:
-            self.on_open_dir(str(self.service.root))
+            self.on_open_dir(str(root))
         else:
             from PySide6.QtGui import QDesktopServices
-            QDesktopServices.openUrl(QUrl.fromLocalFile(str(self.service.root)))
+            QDesktopServices.openUrl(QUrl.fromLocalFile(str(root)))
+
+    @Slot()
+    def openStartupSettings(self):
+        """Windows Settings > Apps > Startup, where the Store build's start at sign-in is set."""
+        self.open_url('ms-settings:startupapps')
 
     @Slot(str)
     def openWindow(self, tab):
@@ -951,14 +961,17 @@ class Backend(QObject):
 
     def start_updates(self):
         self.update_state['kind'] = update.kind(service=self.service_mode or self.plasmoid)
-        if self.cfg.get('update_check', True):
+        if self.update_state['kind'] == 'store':
+            self.publish()
+        elif self.cfg.get('update_check', True):
             self.check_update(manual=False)
             self.update_timer.start(UPDATE_EVERY * 1000)
         else:
             self.publish()
 
     def check_update(self, manual):
-        if self.demo or self.update_state['status'] in ('checking', 'downloading', 'installing'):
+        if (self.demo or self.update_state['status'] in ('checking', 'downloading', 'installing')
+                or self.update_state.get('kind') == 'store'):
             return
         if not self.update_state.get('kind'):
             self.update_state['kind'] = update.kind(service=self.service_mode or self.plasmoid)
@@ -983,7 +996,7 @@ class Backend(QObject):
     def installUpdate(self):
         kind, info = self.update_state.get('kind'), self._update_info
         item = update.entry(info, kind) if info else None
-        if self.demo or self.update_state['status'] in ('checking', 'downloading', 'installing'):
+        if self.demo or kind == 'store' or self.update_state['status'] in ('checking', 'downloading', 'installing'):
             return
         if not item or not update.newer(info['version']):
             self.open_url(update.PAGE)     # an .rpm, a source install, the service: the release page

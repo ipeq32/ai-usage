@@ -17,6 +17,7 @@ Item {
     readonly property var upd: s.update || ({})
     function updateLine() {
         var u = upd, st = u.status || "idle"
+        if (u.kind === "store") return I18n.t("upd.store")
         if (u.kind === "source" && st === "available" && !u.installable) return I18n.t("upd.available", u.version) + " · " + I18n.t("upd.source")
         if (st === "checking") return I18n.t("upd.checking")
         if (st === "none") return I18n.t("upd.none", u.current || "")
@@ -212,20 +213,26 @@ Item {
                     width: parent.width
                     order: 3
                     title: I18n.t("set.system")
-                    Toggle { width: parent.width; text: I18n.t("set.autostart")
+                    Toggle { width: parent.width; visible: !view.s.autostartStore; text: I18n.t("set.autostart")
                              description: view.s.plasmoid ? I18n.t("set.autostartPlasma") : view.s.autostartSupported ? I18n.t("set.autostartHint") : I18n.t("set.autostartNo")
                              enabled: !!view.s.autostartSupported && !view.s.plasmoid; checked: !!view.s.autostart || !!view.s.plasmoid
                              onToggled: function (on) { backend.setAutostart(on) } }
+                    // the Microsoft Store build: its StartupTask is turned on and off in Windows Settings
+                    T { width: parent.width; visible: !!view.s.autostartStore; text: I18n.t("set.autostartStore")
+                        tone: "ash"; size: Theme.captionSm; wrapMode: Text.Wrap; elide: Text.ElideNone }
                     Flow {
                         width: parent.width
                         spacing: Theme.s2
+                        Btn { visible: !!view.s.autostartStore; text: I18n.t("set.startupApps"); icon: "settings"
+                              onClicked: backend.openStartupSettings() }
                         Btn { text: I18n.t("set.openData"); icon: "folder"; onClicked: backend.openDataDir() }
                         Btn { text: I18n.t("set.rescan"); icon: "refresh"; onClicked: backend.rescan() }
                         // with the Plasma widget the service comes straight back, so there is nothing to quit
                         Btn { visible: !view.s.plasmoid && !view.st.embedded; text: I18n.t("set.quit"); kind: "quiet"; onClicked: backend.quit() }
                     }
-                    // new versions (update.py): hidden with sample data, where nothing is checked
-                    Toggle { width: parent.width; visible: !view.st.status || !view.st.status.demo
+                    // new versions (update.py): hidden with sample data, where nothing is checked, and in
+                    // the Microsoft Store build, which the Store updates
+                    Toggle { width: parent.width; visible: (!view.st.status || !view.st.status.demo) && view.upd.kind !== "store"
                              text: I18n.t("set.updateCheck"); description: I18n.t("set.updateCheckHint")
                              checked: view.s.update_check !== false; onToggled: function (on) { view.set("update_check", on) } }
                     T { width: parent.width; visible: !view.st.status || !view.st.status.demo
@@ -234,7 +241,7 @@ Item {
                     Flow {
                         width: parent.width
                         spacing: Theme.s2
-                        visible: !view.st.status || !view.st.status.demo
+                        visible: (!view.st.status || !view.st.status.demo) && view.upd.kind !== "store"
                         // only for a version newer than this one (a failed check keeps the last version seen)
                         Btn { visible: view.upd.status === "available" || (view.upd.status === "error" && !!view.upd.newer)
                               text: view.upd.installable ? I18n.t("upd.install") : I18n.t("upd.page")

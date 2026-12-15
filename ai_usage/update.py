@@ -87,6 +87,8 @@ def kind(service=False):
     if service:
         return 'manual'   # the Plasma service: installing from there is not tried yet
     exe = Path(sys.executable).resolve()
+    if autostart.package_family():
+        return 'store'   # the Microsoft Store build: the Store updates it, nothing is installed over it
     if os.name == 'nt':
         return 'windows' if (exe.parent / 'unins000.exe').is_file() else 'manual'
     if sys.platform == 'darwin':

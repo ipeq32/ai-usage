@@ -173,6 +173,86 @@ jobs:
           if ((Get-ItemProperty $key).PSObject.Properties.Name -contains 'AI Usage') { throw 'uninstall left the login item' }
           'installed, started, uninstalled'
 
+      # ---- Windows: Microsoft Store package (MSIX) -------------------------------------------
+      # Not part of the release: Partner Center takes the unsigned package and the Store signs it.
+      # Its identity comes from the repository's variables (the app's Product identity page in
+      # Partner Center); without them it gets a test identity. For the check below the package is
+      # signed with a throwaway certificate, installed, started through its execution alias (so it
+      # runs with its package identity), and removed again.
+      - name: Microsoft Store package (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          MSIX_NAME: ${{ vars.MSIX_NAME || 'AIUsage.Test' }}
+          MSIX_PUBLISHER: ${{ vars.MSIX_PUBLISHER || 'CN=AI Usage Test' }}
+          MSIX_PUBLISHER_NAME: ${{ vars.MSIX_PUBLISHER_NAME || 'Tunahan İPEK' }}
+        run: |
+          python packaging/msix.py --name $env:MSIX_NAME --publisher $env:MSIX_PUBLISHER --publisher-name $env:MSIX_PUBLISHER_NAME --pack "build\msix-out\AI-Usage-$env:VERSION-x64.msix"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Install, smoke test and remove the MSIX (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          MSIX_NAME: ${{ vars.MSIX_NAME || 'AIUsage.Test' }}
+          MSIX_PUBLISHER: ${{ vars.MSIX_PUBLISHER || 'CN=AI Usage Test' }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $sdk = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\10.*\x64\signtool.exe" |
+            Sort-Object { [version]$_.Directory.Parent.Name } | Select-Object -Last 1
+          $cert = New-SelfSignedCertificate -Type Custom -Subject $env:MSIX_PUBLISHER -KeyUsage DigitalSignature `
+            -FriendlyName 'AI Usage MSIX test' -CertStoreLocation Cert:\CurrentUser\My `
+            -TextExtension @('2.5.29.37={text}1.3.6.1.5.5.7.3.3', '2.5.29.19={text}')
+          $signed = 'build\AI-Usage-test-signed.msix'
+          Copy-Item "build\msix-out\AI-Usage-$env:VERSION-x64.msix" $signed
+          & $sdk.FullName sign /fd SHA256 /sha1 $cert.Thumbprint /s My $signed
+          if ($LASTEXITCODE) { throw 'signtool failed' }
+          Export-Certificate -Cert $cert -FilePath build\msix-test.cer | Out-Null
+          Import-Certificate -FilePath build\msix-test.cer -CertStoreLocation Cert:\LocalMachine\TrustedPeople | Out-Null
+          Add-AppxPackage -Path $signed
+          $pkg = Get-AppxPackage -Name $env:MSIX_NAME
+          if (-not $pkg) { throw 'not installed' }
+          "installed: $($pkg.PackageFullName) in $($pkg.InstallLocation)"
+
+          # the console twin through its execution alias: the same program, inside the package
+          $alias = "$env:LOCALAPPDATA\Microsoft\WindowsApps\ai-usage.exe"
+          if (-not (Test-Path $alias)) { throw "no execution alias: $alias" }
+          $env:AI_USAGE_SMOKE_MS = '6000'
+          & $alias --smoke "$PWD\smoke-msix.json"
+          $code = $LASTEXITCODE
+          python packaging/check_smoke.py smoke-source.json smoke-msix.json
+          if ($LASTEXITCODE -or $code) { throw "smoke failed (exit $code)" }
+          $report = Get-Content smoke-msix.json -Raw | ConvertFrom-Json
+          if ($report.package -ne $pkg.PackageFamilyName) { throw "ran without its package identity: '$($report.package)'" }
+          if (-not $report.store_update) { throw 'the in-app updater is not off in the Store build' }
+
+          # the user's own files outside the package are read: a Claude Code log in the profile
+          $log = "$env:USERPROFILE\.claude\projects\msix-probe\s.jsonl"
+          python -c "import json, os, sys; os.makedirs(os.path.dirname(sys.argv[1]), exist_ok=True); open(sys.argv[1], 'w').write(json.dumps({'type': 'assistant', 'timestamp': '2026-12-01T10:00:00Z', 'requestId': 'req_msixprobe', 'cwd': 'C:/w/app', 'isSidechain': False, 'message': {'id': 'msg_01' + 'C' * 21 + '3', 'model': 'claude-opus-5-5', 'usage': {'input_tokens': 10, 'output_tokens': 1234}}}) + chr(10))" $log
+          $status = & $alias status --json --period all | ConvertFrom-Json
+          if ($status.tokens.totals.output -ne 1234) { throw "the log in the profile was not read: $($status.tokens.totals | ConvertTo-Json -Compress)" }
+          Remove-Item -Recurse "$env:USERPROFILE\.claude\projects\msix-probe"
+          'read the profile from inside the package'
+
+          # the StartupTask's program (a copy of ai-usage.exe) starts inside the package as well
+          Invoke-CommandInDesktopPackage -PackageFamilyName $pkg.PackageFamilyName -AppId AIUsage `
+            -Command "$($pkg.InstallLocation)\ai-usage-tray.exe" -Args "--smoke `"$PWD\smoke-msix-tray.json`""
+          for ($i = 0; $i -lt 90 -and -not (Test-Path smoke-msix-tray.json); $i++) { Start-Sleep 1 }
+          Start-Sleep 2
+          $tray = Get-Content smoke-msix-tray.json -Raw | ConvertFrom-Json
+          if ($tray.smoke -ne 'ok' -or $tray.package -ne $pkg.PackageFamilyName) { throw "tray program: $($tray | ConvertTo-Json -Compress)" }
+          'tray program ok'
+
+          Remove-AppxPackage $pkg.PackageFullName
+          if (Get-AppxPackage -Name $env:MSIX_NAME) { throw 'still installed' }
+          if (Test-Path $alias) { throw 'removal left the execution alias' }
+          'installed, started, removed'
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'Windows'
+        with:
+          name: msix-windows
+          if-no-files-found: error
+          path: build/msix-out/*.msix
+
       # ---- macOS: .dmg -----------------------------------------------------------------------
       - name: macOS disk image
         if: runner.os == 'macOS'
