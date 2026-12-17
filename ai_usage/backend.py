@@ -13,7 +13,7 @@ from pathlib import Path
 
 from PySide6.QtCore import QCoreApplication, QObject, QTimer, QUrl, Property, Signal, Slot
 
-from . import __version__, autostart, claude_setup, i18n, update, usage_view
+from . import __version__, autostart, claude_setup, i18n, update, usage_count, usage_view
 from .local import SourceError
 from .model import Report, fresh, pace
 from .omni import combo_aliases, traffic, whoami
@@ -87,6 +87,7 @@ class Backend(QObject):
     _detect_done = Signal(object)
     _router_test_done = Signal(str, object)
     _update_done = Signal(object)
+    _usage_done = Signal(str)
 
     def __init__(self, service, demo=False):
         super().__init__()
@@ -156,6 +157,15 @@ class Backend(QObject):
             # tests serve a newer version locally and need not wait a minute
             self.update_first.start(3000 if os.environ.get('AI_USAGE_UPDATE_FEED') else 60_000)
             QTimer.singleShot(2000, self.report_update)   # before the first check
+        # the anonymous usage count (usage_count.py): the first look five minutes after start,
+        # then every hour; the switch and the day are read each time
+        self._usage_busy = False
+        self._usage_done.connect(self._apply_usage)
+        self.usage_timer = QTimer(self)
+        self.usage_timer.timeout.connect(self.count_usage)
+        if usage_count.allowed(demo):
+            self.usage_timer.start(usage_count.EVERY * 1000)
+            QTimer.singleShot(3000 if os.environ.get('AI_USAGE_PING_URL') else usage_count.FIRST * 1000, self.count_usage)
         self._limits_done.connect(self._apply_limits)
         self._tokens_done.connect(self._apply_tokens)
         self._omni_done.connect(self._apply_omni)
@@ -987,6 +997,25 @@ class Backend(QObject):
                 self._update_done.emit({'error': update.UpdateError('failed', error), 'manual': manual, 'before': before,
                                         'check': True})
         background(work)
+
+    def count_usage(self):
+        if self._usage_busy or not usage_count.allowed(self.demo) or self.cfg.get('usage_count') is False:
+            return
+        day = usage_count.today()
+        if self.cfg.get('usage_day') == day:
+            return
+        if not self.cfg.get('usage_id'):
+            self.cfg['usage_id'] = usage_count.new_id()
+            self.save()
+        self._usage_busy = True
+        install_id = self.cfg['usage_id']
+        background(lambda: self._usage_done.emit(day if usage_count.send(install_id) else ''))
+
+    def _apply_usage(self, day):
+        self._usage_busy = False
+        if day:
+            self.cfg['usage_day'] = day
+            self.save()
 
     @Slot()
     def checkUpdate(self):
