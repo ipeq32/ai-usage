@@ -376,6 +376,9 @@ jobs:
           - {image: 'fedora:41', kind: rpm}
     runs-on: ubuntu-latest
     container: ${{ matrix.image }}
+    # a check takes about a minute; a hung step (download-artifact once hung 12 minutes) fails
+    # here instead of holding the release for hours, and "Re-run failed jobs" picks it up again
+    timeout-minutes: 15
     steps:
       - uses: actions/download-artifact@v4
         with:
