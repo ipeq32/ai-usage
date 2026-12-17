@@ -5,7 +5,7 @@ While the switch is on, the app sends one small POST a day to the Pofuduk site's
 (pofuduk-site: src/worker/index.js): {"app": "ai-usage", "id", "v", "os", "arch"}. id is a random
 UUID made on the first send and kept in settings.json (usage_id); nothing else goes with it: no
 accounts, no figures, no settings. The Worker keeps one row per install and UTC day and does not
-store the IP address. The Backend sends the first ping five minutes after start (a short run sends
+write the IP address to its database. The Backend sends the first ping five minutes after start (a short run sends
 nothing) and looks at the day every hour; usage_day keeps the UTC day of the last one that went
 through.
 
