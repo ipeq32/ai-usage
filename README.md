@@ -2,16 +2,18 @@
 
 Claude Code, Codex (ChatGPT), OmniRoute ve diğer AI araçları için **abonelik limitlerini**, **bakiyeleri** ve **token kullanımını** gösteren masaüstü uygulaması. Hangi kaynağın ne kadar sınandığı aşağıdaki [destek tablosunda](#desteklenen-kaynaklar) yazıyor. Paneldeki halka en kısıtlı pencerede kalan yüzdeyi gösterir. Tıklayınca açılır bir panel gelir; büyütme düğmesi aynı arayüzü pencerede açar.
 
+| Panel: limitler | Panel: OmniRoute trafiği | Panel: ayarlar |
+|---|---|---|
+| ![Limitler: Claude ve Codex pencereleri, hız çizgisi](docs/panel-limits.png) | ![Tokenlar: OmniRoute üzerinden geçen trafik](docs/panel-omniroute.png) | ![Ayarlar: görünüm, panel simgesi, yenileme](docs/panel-settings.png) |
+
+![Pencere: son 30 günün token kullanımı, ajanlara göre günlük grafik](docs/window-tokens.png)
+
+*(Görüntüler 1.4.11'in örnek veri modundan (`--demo`) alınmıştır; gerçek hesap ya da kayıt içermez.)*
+
 - **KDE Plasma 6:** Uygulama panelde gerçek bir **Plasma bileşeni** olarak durur, sistemin kendi açılır menüleri gibi. Sol tık paneli açar, orta tık yeniler. Sağ tık menüsünde *Pencerede aç*, *Şimdi yenile* ve *Veri klasörü* bulunur. Verileri arka plandaki servis hazırlar. Bileşen servisi D-Bus üzerinden kendisi başlatır, ayrı bir oturum açılışı girişi gerekmez.
 - **Diğer masaüstleri, macOS, Windows:** Sistem tepsisi ikonu. Tıklayınca ikonun yanında aynı panel açılır.
 
 **Kaynak kullanımı (Plasma, ölçülen):** Arka plandaki servis yalnızca Qt Core ve D-Bus yükler, hiçbir grafik kütüphanesi açmaz: yaklaşık 72 MB bellek ve 2 iş parçacığıdır. Beş yenileme toplam 0,2 saniyeden az CPU tutar. Yenileme işi (kayıt tarama, ağ okumaları) düşük öncelikli iş parçacıklarında çalışır ve o anda yaptığınız işe yol verir. Pencere ayrı bir süreçtir (yazılımla çizilir, yaklaşık 140 MB) ve kapatınca tamamen kapanır. Claude ve Codex kullanım servisleri istek sınırlarını yayımlamıyor, ve aynı oturumu CLI'lar da kullanıyor. Bu yüzden her kaynağın ne sıklıkla sorulabileceği **öğrenilir**. İstek sınırı (HTTP 429) gelince aralık iki katına çıkar; servis `Retry-After` ile bir süre bildirirse o süreye uyulur. Art arda gelen sakin yanıtlar aralığı yavaşça kısaltır, ama sizin seçtiğiniz yenileme süresinin altına inmez. Öğrenilen aralık `pacing.json` dosyasında saklanır. Beklemedeki bir kaynak hata olarak gösterilmez: son değerleri ve kartın altında "sonraki kontrol" saati görünür. Sunucu hatasında (5xx) kaynak katlanan sürelerle dinlendirilir. Komut satırı aracı gerektiren kaynaklar (OpenCode, CodexBar) her yenilemede süreç başlatmaz; yanıtları 5–15 dakika saklanır.
-
-| Panel: limitler | Pencere: tokenlar | Panel: OmniRoute trafiği |
-|---|---|---|
-| ![Limitler](docs/panel-limits.png) | ![Tokenlar](docs/window-tokens.png) | ![OmniRoute](docs/panel-omniroute.png) |
-
-*(Görüntüler `--demo` modundan alınmıştır; gerçek hesap içermez.)*
 
 ## Neler gösterir
 
