@@ -251,6 +251,11 @@ Item {
                               enabled: ["checking", "downloading", "installing"].indexOf(view.upd.status) < 0
                               onClicked: backend.checkUpdate() }
                     }
+                    // the anonymous usage count (usage_count.py): hidden with sample data and in the
+                    // Microsoft Store build, which send nothing
+                    Toggle { width: parent.width; visible: (!view.st.status || !view.st.status.demo) && view.upd.kind !== "store"
+                             text: I18n.t("set.usageCount"); description: I18n.t("set.usageCountHint")
+                             checked: view.s.usage_count !== false; onToggled: function (on) { view.set("usage_count", on) } }
                     T { width: parent.width; text: I18n.t("set.version", view.s.version || "", view.s.dataDir || ""); tone: "ash"; size: Theme.captionSm; wrapMode: Text.WrapAnywhere; elide: Text.ElideNone }
                 }
             }

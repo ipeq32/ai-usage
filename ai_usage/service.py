@@ -45,6 +45,9 @@ DEFAULTS = {
     'local_quota': [],       # local-login quota readers the user turned on (each reads another tool's login)
     'update_check': True,    # look for a new version a few times a day (reads update.json from GitHub)
     'update_announced': '',  # the newest version a notification was shown for
+    'usage_count': True,     # the anonymous usage count (usage_count.py): one ping a day
+    'usage_id': '',          # its random install id, made on the first send
+    'usage_day': '',         # the UTC day of the last ping that went through
     'agents_off': [],        # agents whose token logs are not scanned   # which windows drive the icon: 'both' (5 h and weekly), 'session', 'weekly'
 }
 SECRET_KEYS = ('omni_token', 'api_tokens', 'router_tokens')
