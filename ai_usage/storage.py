@@ -35,10 +35,24 @@ def shown_dir(root, package=None):
     return private if private.is_dir() else Path(root)
 
 
-def read_json(path, default):
+def broken(path):
+    return path.with_name(path.name + '.broken')
+
+
+def read_json(path, default, keep=False):
+    """The file's content, or default when it is missing or damaged: a power cut can leave a file empty,
+    and that must not keep the app from starting. With keep (what the user entered, not a cache) a
+    damaged file is set aside as <name>.broken, so that the next save does not overwrite it."""
     try:
         return json.loads(path.read_text(encoding='utf-8'))
     except FileNotFoundError:
+        return default
+    except ValueError:      # not JSON, or not even text
+        if keep:
+            try:
+                os.replace(path, broken(path))
+            except OSError:
+                pass
         return default
 
 
@@ -48,6 +62,8 @@ def write_json(path, value):
         tmp = Path(output.name)
         try:
             json.dump(value, output, ensure_ascii=False, indent=2)
+            output.flush()
+            os.fsync(output.fileno())      # else a power cut can leave the new name on an empty file
             output.close()
             os.replace(tmp, path)
         finally:
@@ -57,7 +73,7 @@ def write_json(path, value):
 def settings(root):
     return {'local': False, 'omni': '', 'codex_profiles': [], 'claude_profiles': [],
             'codexbar': False, 'snapshot': '', 'api_accounts': [],
-            'minutes': 300, 'excluded': [], **read_json(root / 'settings.json', {})}
+            'minutes': 300, 'excluded': [], **read_json(root / 'settings.json', {}, keep=True)}
 
 
 def sources_enabled(cfg):

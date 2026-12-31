@@ -20,7 +20,7 @@ from .model import Account, Report, Window, digest, fresh, pace, summary
 from .omni import Unreachable, read_omni
 from .providers import APIS, gemini_accounts, opencode_accounts, read_api, read_dashboard, reuse
 from .scanner import TokenStore
-from .storage import Store, read_json, write_json
+from .storage import Store, broken, read_json, write_json
 
 DEFAULTS = {
     'claude': True,          # Claude subscription limits from Claude Code's login
@@ -54,8 +54,11 @@ SECRET_KEYS = ('omni_token', 'api_tokens', 'router_tokens')
 
 
 def load_settings(root):
-    stored = read_json(root / 'settings.json', {})
+    path = root / 'settings.json'
+    stored = read_json(path, None, keep=True)
     cfg = {**DEFAULTS, **(stored if isinstance(stored, dict) else {})}
+    if stored is None and broken(path).exists():
+        cfg['usage_count'] = False      # the lost settings may have said no: only the user turns it on again
     if not isinstance(cfg.get('aliases'), dict):
         cfg['aliases'] = {}
     return cfg
@@ -66,7 +69,7 @@ def save_settings(root, cfg):
 
 
 def load_secrets(root):
-    secrets = read_json(root / 'secrets.json', {})
+    secrets = read_json(root / 'secrets.json', {}, keep=True)
     secrets = secrets if isinstance(secrets, dict) else {}
     if os.environ.get('AI_USAGE_OMNI_TOKEN'):
         secrets['omni_token'] = os.environ['AI_USAGE_OMNI_TOKEN']
